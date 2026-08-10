@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fineract-e2e
+
+resources:
+  - postgresql.yaml
+  - fineract.yaml
+
+images:
+  - name: apache/fineract
+    newTag: c06c98764fac514ce951383cc9cb3a90f747fcbd
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: fineract
+        namespace: fineract
+      spec:
+        template:
+          spec:
+            containers:
+              - name: fineract
+                env:
+                  - name: FINERACT_DEFAULT_TENANTDB_TIMEZONE
+                    value: Asia/Kolkata
+                  - name: FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION
+                    value: fineract-e2e
+                  - name: OTEL_SERVICE_NAME
+                    value: fineract-e2e
+                  - name: OTEL_RESOURCE_ATTRIBUTES
+                    value: deployment.environment=e2e,k8s.namespace.name=fineract-e2e,service.version=c06c987

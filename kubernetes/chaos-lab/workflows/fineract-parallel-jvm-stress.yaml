@@ -1,0 +1,98 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+
+# This workflow is intentionally conservative, but it still injects four
+# simultaneous faults into the single Fineract container. Run the individual
+# faults independently before applying the complete workflow.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Workflow
+metadata:
+  name: fineract-parallel-jvm-stress
+  namespace: fineract
+  labels:
+    app.kubernetes.io/part-of: fineract-chaos-lab
+spec:
+  entry: parallel-faults
+  templates:
+    - name: parallel-faults
+      templateType: Parallel
+      deadline: 5m15s
+      children:
+        - jvmchaos-latency
+        - jvmchaos-gc
+        - jvmchaos-stress
+        - stresschaos-cpu-mem
+
+    # Adds 500 ms when the client-creation REST method is entered.
+    - name: jvmchaos-latency
+      templateType: JVMChaos
+      deadline: 5m
+      jvmChaos:
+        action: latency
+        class: org.apache.fineract.portfolio.client.api.ClientsApiResource
+        method: create
+        latency: 500
+        mode: all
+        selector: &fineract-selector
+          namespaces:
+            - fineract
+          labelSelectors:
+            app.kubernetes.io/name: fineract
+        containerNames:
+          - fineract
+
+    # Requests an explicit JVM garbage collection.
+    - name: jvmchaos-gc
+      templateType: JVMChaos
+      deadline: 5m
+      jvmChaos:
+        action: gc
+        mode: all
+        selector: *fineract-selector
+        containerNames:
+          - fineract
+
+    # Creates one core of pressure from inside the Java process.
+    - name: jvmchaos-stress
+      templateType: JVMChaos
+      deadline: 5m
+      jvmChaos:
+        action: stress
+        cpuCount: 1
+        mode: all
+        selector: *fineract-selector
+        containerNames:
+          - fineract
+
+    # Adds modest container-level CPU and memory pressure.
+    - name: stresschaos-cpu-mem
+      templateType: StressChaos
+      deadline: 5m
+      stressChaos:
+        mode: all
+        selector: *fineract-selector
+        containerNames:
+          - fineract
+        stressors:
+          cpu:
+            workers: 1
+            load: 25
+          memory:
+            workers: 1
+            size: 128MiB

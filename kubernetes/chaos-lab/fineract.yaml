@@ -1,0 +1,275 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fineract-logback
+  namespace: fineract
+data:
+  logback-override.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+        <contextListener class="ch.qos.logback.classic.jul.LevelChangePropagator">
+            <resetJUL>false</resetJUL>
+        </contextListener>
+        <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+            <withJansi>false</withJansi>
+            <encoder>
+                <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level trace_id=%X{trace_id} span_id=%X{span_id} trace_flags=%X{trace_flags} %logger{36} - %msg%n</pattern>
+            </encoder>
+        </appender>
+        <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>/var/logs/fineract/fineract.log</file>
+            <append>true</append>
+            <prudent>true</prudent>
+            <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+                <fileNamePattern>/var/logs/fineract/fineract.%d{yyyy-MM-dd}.log</fileNamePattern>
+                <maxHistory>2</maxHistory>
+                <totalSizeCap>100MB</totalSizeCap>
+            </rollingPolicy>
+            <encoder>
+                <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level trace_id=%X{trace_id} span_id=%X{span_id} trace_flags=%X{trace_flags} %logger{36} - %msg%n</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <logger name="org.springframework.transaction" level="INFO" />
+        <root level="INFO">
+            <appender-ref ref="STDOUT" />
+            <appender-ref ref="FILE" />
+        </root>
+    </configuration>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fineract
+  namespace: fineract
+  labels:
+    app.kubernetes.io/name: fineract
+    app.kubernetes.io/part-of: fineract-chaos-lab
+spec:
+  selector:
+    app.kubernetes.io/name: fineract
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+    - name: debug
+      port: 5000
+      targetPort: debug
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fineract
+  namespace: fineract
+  labels:
+    app.kubernetes.io/name: fineract
+    app.kubernetes.io/part-of: fineract-chaos-lab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fineract
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fineract
+        app.kubernetes.io/component: server
+        app.kubernetes.io/part-of: fineract-chaos-lab
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /fineract-provider/actuator/prometheus
+        prometheus.io/port: "8443"
+        prometheus.io/scheme: https
+    spec:
+      securityContext:
+        fsGroup: 65534
+      initContainers:
+        - name: install-opentelemetry-agent
+          image: curlimages/curl:8.16.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              curl --fail --show-error --silent --location
+              --output /otel/opentelemetry-javaagent.jar
+              https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.30.0/opentelemetry-javaagent.jar
+              && test "$(wc -c < /otel/opentelemetry-javaagent.jar)" -gt 20000000
+          volumeMounts:
+            - name: otel-agent
+              mountPath: /otel
+        - name: wait-for-postgresql
+          image: postgres:18.3
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgresql -p 5432 -U fineract; do sleep 2; done
+      containers:
+        - name: fineract
+          image: apache/fineract:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: FINERACT_NODE_ID
+              value: "1"
+            - name: FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME
+              value: org.postgresql.Driver
+            - name: FINERACT_HIKARI_JDBC_URL
+              value: jdbc:postgresql://postgresql:5432/fineract_tenants
+            - name: FINERACT_HIKARI_USERNAME
+              value: fineract
+            - name: FINERACT_HIKARI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: fineract-db-credentials
+                  key: fineract-password
+            - name: FINERACT_DEFAULT_TENANTDB_HOSTNAME
+              value: postgresql
+            - name: FINERACT_DEFAULT_TENANTDB_PORT
+              value: "5432"
+            - name: FINERACT_DEFAULT_TENANTDB_UID
+              value: fineract
+            - name: FINERACT_DEFAULT_TENANTDB_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: fineract-db-credentials
+                  key: fineract-password
+            - name: FINERACT_DEFAULT_TENANTDB_NAME
+              value: fineract_default
+            - name: FINERACT_DEFAULT_TENANTDB_IDENTIFIER
+              value: default
+            - name: FINERACT_DEFAULT_TENANTDB_DESCRIPTION
+              value: Default Demo Tenant
+            - name: FINERACT_DEFAULT_TENANTDB_CONN_PARAMS
+              value: ""
+            - name: FINERACT_DEFAULT_TENANTDB_TIMEZONE
+              value: Asia/Shanghai
+            - name: FINERACT_DEFAULT_MASTER_PASSWORD
+              value: fineract
+            - name: FINERACT_SERVER_SSL_ENABLED
+              value: "true"
+            - name: FINERACT_SERVER_PORT
+              value: "8443"
+            - name: FINERACT_MANAGEMENT_ENDPOINT_WEB_EXPOSURE_INCLUDE
+              value: health,info,prometheus
+            - name: FINERACT_MANAGEMENT_PROMETHEUS_ENABLED
+              value: "true"
+            - name: FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION
+              value: fineract
+            - name: FINERACT_MANAGEMENT_OLTP_ENABLED
+              value: "false"
+            - name: FINERACT_INSECURE_HTTP_CLIENT
+              value: "true"
+            - name: FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER
+              value: /tmp
+            - name: SPRING_PROFILES_ACTIVE
+              value: test,diagnostics
+            - name: OTEL_SERVICE_NAME
+              value: fineract
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: deployment.environment=chaos-lab,k8s.namespace.name=fineract,service.version=1.16.0-SNAPSHOT
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability.svc.cluster.local:4318
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: none
+            - name: OTEL_LOGS_EXPORTER
+              value: none
+            - name: OTEL_TRACES_SAMPLER
+              value: always_on
+            - name: OTEL_INSTRUMENTATION_HTTP_SERVER_EXCLUDE
+              value: .*/fineract-provider/actuator/.*
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -javaagent:/otel/opentelemetry-javaagent.jar
+                -Xms512m
+                -Xmx1536m
+                -Dlogging.config=/app/config/logback-override.xml
+                -XX:+UseContainerSupport
+                -XX:+UseStringDeduplication
+                --add-exports=java.naming/com.sun.jndi.ldap=ALL-UNNAMED
+                --add-opens=java.base/java.lang=ALL-UNNAMED
+                --add-opens=java.base/java.lang.invoke=ALL-UNNAMED
+                --add-opens=java.base/java.io=ALL-UNNAMED
+                --add-opens=java.base/java.security=ALL-UNNAMED
+                --add-opens=java.base/java.util=ALL-UNNAMED
+                --add-opens=java.management/javax.management=ALL-UNNAMED
+                --add-opens=java.naming/javax.naming=ALL-UNNAMED
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: debug
+              containerPort: 5000
+          startupProbe:
+            httpGet:
+              path: /fineract-provider/actuator/health
+              port: https
+              scheme: HTTPS
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /fineract-provider/actuator/health/readiness
+              port: https
+              scheme: HTTPS
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /fineract-provider/actuator/health/liveness
+              port: https
+              scheme: HTTPS
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: logback
+              mountPath: /app/config/logback-override.xml
+              subPath: logback-override.xml
+              readOnly: true
+            - name: logs
+              mountPath: /var/logs/fineract
+            - name: otel-agent
+              mountPath: /otel
+              readOnly: true
+      volumes:
+        - name: logback
+          configMap:
+            name: fineract-logback
+        - name: logs
+          emptyDir: {}
+        - name: otel-agent
+          emptyDir: {}
