@@ -65,6 +65,8 @@ public class Fineract2668ReplayStepDef {
 
     @Given("a FINERACT-2668 tenant with {int} clients and {int} active loans")
     public void seedTenant(int clientCount, int activeLoanCount) {
+        clientCount = configuredCount("REPLAY_2668_CLIENT_COUNT", clientCount);
+        activeLoanCount = configuredCount("REPLAY_2668_ACTIVE_LOAN_COUNT", activeLoanCount);
         assertThat(clientCount).isPositive();
         assertThat(activeLoanCount).isBetween(0, clientCount);
 
@@ -84,6 +86,7 @@ public class Fineract2668ReplayStepDef {
 
     @When("{int} full loan repayment templates are downloaded concurrently")
     public void downloadTemplatesConcurrently(int downloadCount) {
+        downloadCount = configuredCount("REPLAY_2668_DOWNLOAD_COUNT", downloadCount);
         assertThat(downloadCount).isPositive();
         LoanRepaymentTemplateApi templateApi = fineractClient.create(LoanRepaymentTemplateApi.class);
         ExecutorService executor = Executors.newFixedThreadPool(downloadCount);
@@ -134,6 +137,11 @@ public class Fineract2668ReplayStepDef {
 
     private static long elapsedMillis(long started) {
         return (System.nanoTime() - started) / 1_000_000;
+    }
+
+    private static int configuredCount(String variable, int defaultValue) {
+        String configured = System.getenv(variable);
+        return configured == null || configured.isBlank() ? defaultValue : Integer.parseInt(configured);
     }
 
     private interface LoanRepaymentTemplateApi {

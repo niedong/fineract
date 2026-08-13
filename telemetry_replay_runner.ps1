@@ -33,8 +33,18 @@ function Assert-ListeningPort {
 
     $listener = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
         Select-Object -First 1
-    if (-not $listener) {
+    if ($listener) { return }
+
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $connection = $client.ConnectAsync("127.0.0.1", $Port)
+        if (-not $connection.Wait(3000) -or -not $client.Connected) {
+            throw "connection failed"
+        }
+    } catch {
         throw "$Purpose is unavailable on localhost:$Port. Start .\telemetry_port_forwards.ps1 in another terminal first."
+    } finally {
+        $client.Dispose()
     }
 }
 
@@ -93,7 +103,9 @@ function Invoke-ReplayScenario {
         "-Duser.language=en",
         "-Duser.country=US",
         ":fineract-e2e-tests-runner:cucumber",
-        "--tags=$($definition.Tags)"
+        "--tags=$($definition.Tags)",
+        "-x",
+        ":fineract-e2e-tests-runner:allureReport"
     ) -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
     # Materialize the native process handle before it exits so Windows PowerShell
     # can reliably expose ExitCode after WaitForExit().

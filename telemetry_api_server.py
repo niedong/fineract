@@ -463,7 +463,7 @@ def logs(
     if correlation_id:
         if not CORRELATION_ID_RE.fullmatch(correlation_id):
             raise HTTPException(422, "Correlation ID contains unsupported characters or is too long.")
-        query += f" |= {quoted('correlation_id=' + correlation_id)}"
+        query += f" |= {quoted(correlation_id)}"
     start, end = time_window(since, until)
     raw = backend_json(
         CFG.loki,

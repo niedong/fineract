@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  - job_name: fineract-replay-unified-server
+    metrics_path: /fineract-provider/actuator/prometheus
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets: ["fineract:8443"]
+        labels:
+          namespace: fineract-replay-unified
+          application: fineract-replay-unified
+  - job_name: postgresql-replay-unified
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels:
+          namespace: fineract-replay-unified
+          application: postgresql-replay-unified
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]

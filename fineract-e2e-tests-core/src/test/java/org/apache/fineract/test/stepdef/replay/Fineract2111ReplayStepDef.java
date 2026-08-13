@@ -51,6 +51,7 @@ public class Fineract2111ReplayStepDef {
 
     @Given("a FINERACT-2111 active loan with {int} repayment transactions")
     public void createLoanHistory(int repaymentCount) {
+        repaymentCount = configuredCount("REPLAY_2111_REPAYMENT_COUNT", repaymentCount);
         assertThat(repaymentCount).isPositive();
         PostClientsResponse client = ok(() -> fineractClient.clients().createClient(clientRequestFactory.defaultClientCreationRequest()));
 
@@ -92,5 +93,10 @@ public class Fineract2111ReplayStepDef {
 
     private static long elapsedMillis(long started) {
         return (System.nanoTime() - started) / 1_000_000;
+    }
+
+    private static int configuredCount(String variable, int defaultValue) {
+        String configured = System.getenv(variable);
+        return configured == null || configured.isBlank() ? defaultValue : Integer.parseInt(configured);
     }
 }
