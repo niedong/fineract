@@ -100,14 +100,12 @@ import org.apache.fineract.portfolio.loanaccount.data.DisbursementData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanAccountData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanApplicationTimelineData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanApprovalData;
-import org.apache.fineract.portfolio.loanaccount.data.LoanChargePaidByData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanInterestRecalculationData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanRepaymentScheduleInstallmentData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanStatusEnumData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanSummaryData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanTransactionData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanTransactionEnumData;
-import org.apache.fineract.portfolio.loanaccount.data.LoanTransactionRelationData;
 import org.apache.fineract.portfolio.loanaccount.data.OutstandingAmountsDTO;
 import org.apache.fineract.portfolio.loanaccount.data.PaidInAdvanceData;
 import org.apache.fineract.portfolio.loanaccount.data.RepaymentScheduleRelatedLoanData;
@@ -301,19 +299,13 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
             final String sql = "select " + rm.loanPaymentsSchema() + " where tr.loan_id = ? and tr.transaction_type_enum not in (0, 3) "
                     + " and (tr.is_reversed=false or tr.manually_adjusted_or_reversed = true)  order by tr.transaction_date, tr.created_on_utc, tr.id ";
             Collection<LoanTransactionData> loanTransactionData = this.jdbcTemplate.query(sql, rm, loanId); // NOSONAR
-            // TODO: would worth to rework in the future. It is not nice to fetch relations one by one... might worth to
-            // give a try to get rid of native queries
-            final List<Long> loanIds = loanTransactionData.stream().map(LoanTransactionData::getId).collect(Collectors.toList());
-            final List<LoanTransactionRelationData> loanTransactionRelationDatas = loanTransactionRelationReadService
-                    .fetchLoanTransactionRelationDataFrom(loanIds);
-            final List<LoanChargePaidByData> loanChargePaidByDatas = loanChargePaidByReadService
-                    .fetchLoanChargesPaidByDataTransactionId(loanIds);
+            // FINERACT-2111 replay: reproduce the historical N+1 behavior by loading both related collections for
+            // every transaction instead of batching their identifiers.
             for (LoanTransactionData loanTransaction : loanTransactionData) {
-                loanTransaction.setTransactionRelations(loanTransactionRelationDatas.stream().filter(
-                        loanTransactionRelationData -> loanTransactionRelationData.getFromLoanTransaction().equals(loanTransaction.getId()))
-                        .toList());
-                loanTransaction.setLoanChargePaidByList(loanChargePaidByDatas.stream()
-                        .filter(loanChargePaidByData -> loanChargePaidByData.getTransactionId().equals(loanTransaction.getId())).toList());
+                loanTransaction.setTransactionRelations(
+                        loanTransactionRelationReadService.fetchLoanTransactionRelationDataFrom(loanTransaction.getId()));
+                loanTransaction.setLoanChargePaidByList(
+                        loanChargePaidByReadService.fetchLoanChargesPaidByDataTransactionId(loanTransaction.getId()));
             }
             return loanTransactionData;
         } catch (final EmptyResultDataAccessException e) {
