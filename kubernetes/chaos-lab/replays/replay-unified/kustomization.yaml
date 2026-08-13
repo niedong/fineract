@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fineract-replay-unified
+
+resources:
+  - namespace.yaml
+  - tempo.yaml
+  - ../../postgresql.yaml
+  - ../../fineract.yaml
+
+images:
+  - name: apache/fineract
+    newTag: replay-unified-v1
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: fineract
+        namespace: fineract
+      spec:
+        template:
+          metadata:
+            labels:
+              fineract.apache.org/replay: replay-unified
+          spec:
+            containers:
+              - name: fineract
+                env:
+                  - name: FINERACT_DEFAULT_TENANTDB_TIMEZONE
+                    value: Asia/Kolkata
+                  - name: FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION
+                    value: fineract-replay-unified
+                  - name: OTEL_SERVICE_NAME
+                    value: fineract-replay-unified
+                  - name: OTEL_RESOURCE_ATTRIBUTES
+                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v1,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111
+                  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                    value: http://tempo:4318
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: postgresql
+        namespace: fineract
+      spec:
+        template:
+          metadata:
+            labels:
+              fineract.apache.org/replay: replay-unified

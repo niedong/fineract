@@ -19,6 +19,7 @@
 
 package org.apache.fineract.infrastructure.core.filters;
 
+import io.opentelemetry.api.trace.Span;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +38,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class CorrelationHeaderFilter extends OncePerRequestFilter {
 
     public static final String CORRELATION_ID_KEY = "correlationId";
+    public static final String REPLAY_CORRELATION_ATTRIBUTE = "replay.correlation_id";
 
     private final FineractProperties fineractProperties;
     private final MDCWrapper mdcWrapper;
@@ -62,6 +64,9 @@ public class CorrelationHeaderFilter extends OncePerRequestFilter {
                 String escapedCorrelationId = LogParameterEscapeUtil.escapeLogMDCParameter(correlationId);
                 log.debug("Found correlationId in header : {}", escapedCorrelationId);
                 mdcWrapper.put(CORRELATION_ID_KEY, escapedCorrelationId);
+                Span.current().setAttribute(REPLAY_CORRELATION_ATTRIBUTE, correlationId);
+                response.setHeader(correlationHeaderName, correlationId);
+                log.info("Accepted correlated request");
             }
             filterChain.doFilter(request, response);
         } finally {

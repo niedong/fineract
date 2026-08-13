@@ -31,6 +31,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -131,7 +132,9 @@ public class ConnectionPoolDiagnosticsHook {
             return ConnectionPoolMetrics.parse(fetchMetricsWithCurl(uri));
         }
 
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).GET().build();
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).GET();
+        addCorrelationHeader(requestBuilder);
+        HttpRequest request = requestBuilder.build();
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as("Prometheus actuator endpoint status").isEqualTo(200);
@@ -147,8 +150,14 @@ public class ConnectionPoolDiagnosticsHook {
     private String fetchMetricsWithCurl(URI uri) {
         // -k disables certificate verification; acceptable here because test environments
         // typically use self-signed certificates on the HTTPS endpoint.
-        ProcessBuilder processBuilder = new ProcessBuilder("curl", "-k", "--fail", "--silent", "--show-error", "--max-time", "10",
-                uri.toString());
+        var arguments = new ArrayList<>(java.util.List.of("curl", "-k", "--fail", "--silent", "--show-error", "--max-time", "10"));
+        String correlationId = apiProperties.getCorrelationId();
+        if (correlationId != null && !correlationId.isBlank()) {
+            arguments.add("-H");
+            arguments.add("X-Correlation-ID: " + correlationId);
+        }
+        arguments.add(uri.toString());
+        ProcessBuilder processBuilder = new ProcessBuilder(arguments);
         try {
             Process process = processBuilder.start();
             String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -161,6 +170,13 @@ public class ConnectionPoolDiagnosticsHook {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AssertionError("Interrupted while fetching Prometheus metrics from " + uri + " using curl", e);
+        }
+    }
+
+    private void addCorrelationHeader(HttpRequest.Builder requestBuilder) {
+        String correlationId = apiProperties.getCorrelationId();
+        if (correlationId != null && !correlationId.isBlank()) {
+            requestBuilder.header("X-Correlation-ID", correlationId);
         }
     }
 

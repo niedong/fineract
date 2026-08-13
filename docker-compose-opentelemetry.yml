@@ -1,0 +1,54 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+services:
+  fineract:
+    volumes:
+      - ${PWD}/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
+    environment:
+      # JAVA_TOOL_OPTIONS is read automatically by the JVM. Keep the existing
+      # development JVM options and add the OpenTelemetry agent at startup.
+      JAVA_TOOL_OPTIONS: >-
+        -javaagent:/otel/opentelemetry-javaagent.jar
+        -Xmx2G
+        -Xms2G
+        -Dlogging.config=/app/logback-override.xml
+        -XX:TieredStopAtLevel=1
+        -XX:+UseContainerSupport
+        -XX:+UseStringDeduplication
+        -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5000
+        -XX:+UnlockDiagnosticVMOptions
+        -XX:+DebugNonSafepoints
+        -Xlog:jfr=info
+
+      # Prometheus already scrapes Fineract metrics. Disable the existing OTLP
+      # metrics exporter because its configured target is Tempo's traces path.
+      FINERACT_MANAGEMENT_OLTP_ENABLED: "false"
+
+      # Export only traces from the Java agent. Metrics remain in Prometheus
+      # and logs continue to flow through the Docker Loki logging driver.
+      OTEL_SERVICE_NAME: fineract
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=development,service.version=1.15.0
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_TRACES_SAMPLER: always_on
+    depends_on:
+      tempo:
+        condition: service_started

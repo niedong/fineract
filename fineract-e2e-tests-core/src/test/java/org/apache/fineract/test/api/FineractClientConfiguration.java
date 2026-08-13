@@ -30,6 +30,8 @@ import org.springframework.context.annotation.Configuration;
 @RequiredArgsConstructor
 public class FineractClientConfiguration {
 
+    private static final String CORRELATION_HEADER = "X-Correlation-ID";
+
     private final ApiProperties apiProperties;
 
     @Bean
@@ -42,15 +44,23 @@ public class FineractClientConfiguration {
         String apiBaseUrl = baseUrl + "/fineract-provider/api/";
         boolean debugEnabled = Boolean.parseBoolean(System.getProperty("fineract.feign.debug", "false"));
 
-        return FineractFeignClient.builder().baseUrl(apiBaseUrl).credentials(username, password).tenantId(tenantId)
-                .disableSslVerification(true).debug(debugEnabled).connectTimeout(60, TimeUnit.SECONDS)
+        return clientBuilder(apiBaseUrl, username, password, tenantId).debug(debugEnabled).connectTimeout(60, TimeUnit.SECONDS)
                 .readTimeout((int) readTimeout, TimeUnit.SECONDS).build();
     }
 
     public FineractFeignClient fineractFeignClientForUser(final String username, final String password) {
         final String apiBaseUrl = apiProperties.getBaseUrl() + "/fineract-provider/api/";
-        return FineractFeignClient.builder().baseUrl(apiBaseUrl).credentials(username, password).tenantId(apiProperties.getTenantId())
-                .disableSslVerification(true).connectTimeout(60, TimeUnit.SECONDS)
+        return clientBuilder(apiBaseUrl, username, password, apiProperties.getTenantId()).connectTimeout(60, TimeUnit.SECONDS)
                 .readTimeout((int) apiProperties.getReadTimeout(), TimeUnit.SECONDS).build();
+    }
+
+    private FineractFeignClient.Builder clientBuilder(String apiBaseUrl, String username, String password, String tenantId) {
+        FineractFeignClient.Builder builder = FineractFeignClient.builder().baseUrl(apiBaseUrl).credentials(username, password)
+                .tenantId(tenantId).disableSslVerification(true);
+        String correlationId = apiProperties.getCorrelationId();
+        if (correlationId != null && !correlationId.isBlank()) {
+            builder.defaultHeader(CORRELATION_HEADER, correlationId);
+        }
+        return builder;
     }
 }

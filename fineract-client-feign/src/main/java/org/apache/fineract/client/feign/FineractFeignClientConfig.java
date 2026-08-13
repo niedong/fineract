@@ -28,6 +28,8 @@ import feign.jackson.JacksonDecoder;
 import feign.jackson.JacksonEncoder;
 import feign.slf4j.Slf4jLogger;
 import java.security.cert.X509Certificate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -67,6 +69,7 @@ public final class FineractFeignClientConfig {
     private final long idleConnectionEvictionTime;
     private final TimeUnit idleConnectionEvictionTimeUnit;
     private final HttpClientType clientType;
+    private final Map<String, String> defaultHeaders;
     private volatile Client cachedHttpClient;
 
     private FineractFeignClientConfig(Builder builder) {
@@ -85,6 +88,7 @@ public final class FineractFeignClientConfig {
         this.idleConnectionEvictionTime = builder.idleConnectionEvictionTime;
         this.idleConnectionEvictionTimeUnit = builder.idleConnectionEvictionTimeUnit;
         this.clientType = builder.clientType;
+        this.defaultHeaders = Map.copyOf(builder.defaultHeaders);
     }
 
     public static Builder builder() {
@@ -100,7 +104,8 @@ public final class FineractFeignClientConfig {
                 .errorDecoder(new FineractErrorDecoder())
                 .options(new Request.Options(connectTimeout, TimeUnit.MILLISECONDS, readTimeout, TimeUnit.MILLISECONDS, true))
                 .retryer(Retryer.NEVER_RETRY).requestInterceptor(new BasicAuthRequestInterceptor(username, password))
-                .requestInterceptor(new TenantIdRequestInterceptor(tenantId)).logger(new Slf4jLogger(apiType))
+                .requestInterceptor(new TenantIdRequestInterceptor(tenantId))
+                .requestInterceptor(new DefaultHeadersRequestInterceptor(defaultHeaders)).logger(new Slf4jLogger(apiType))
                 .logLevel(debugEnabled ? feign.Logger.Level.FULL : feign.Logger.Level.BASIC).target(apiType, baseUrl);
     }
 
@@ -215,6 +220,7 @@ public final class FineractFeignClientConfig {
         private long idleConnectionEvictionTime = 30;
         private TimeUnit idleConnectionEvictionTimeUnit = TimeUnit.SECONDS;
         private HttpClientType clientType = HttpClientType.APACHE;
+        private final Map<String, String> defaultHeaders = new LinkedHashMap<>();
 
         public Builder baseUrl(String baseUrl) {
             this.baseUrl = baseUrl;
@@ -229,6 +235,17 @@ public final class FineractFeignClientConfig {
 
         public Builder tenantId(String tenantId) {
             this.tenantId = tenantId;
+            return this;
+        }
+
+        public Builder defaultHeader(String name, String value) {
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("Header name must not be blank");
+            }
+            if (value == null) {
+                throw new IllegalArgumentException("Header value must not be null");
+            }
+            this.defaultHeaders.put(name, value);
             return this;
         }
 

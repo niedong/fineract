@@ -917,6 +917,20 @@ public final class FineractFeignClient {
         }
 
         /**
+         * Adds a header to every request created by this client.
+         *
+         * @param name
+         *            HTTP header name
+         * @param value
+         *            HTTP header value
+         * @return This builder instance
+         */
+        public Builder defaultHeader(String name, String value) {
+            configBuilder.defaultHeader(name, value);
+            return this;
+        }
+
+        /**
          * Sets the connection time-to-live (TTL) for connection pool recycling.
          *
          * @param ttl

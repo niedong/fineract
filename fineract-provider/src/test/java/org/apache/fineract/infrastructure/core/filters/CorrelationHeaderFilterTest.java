@@ -82,6 +82,7 @@ class CorrelationHeaderFilterTest {
 
         // then
         verify(mdcWrapper).put(CorrelationHeaderFilter.CORRELATION_ID_KEY, correlationId);
+        verify(response).setHeader(CORRELATION_ID_HEADER_NAME, correlationId);
         verify(mdcWrapper).remove(CorrelationHeaderFilter.CORRELATION_ID_KEY);
         verify(filterChain).doFilter(request, response);
     }

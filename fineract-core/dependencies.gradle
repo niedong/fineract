@@ -102,6 +102,7 @@ dependencies {
     implementation 'org.codehaus.janino:janino'
 
     implementation 'org.apache.commons:commons-math3'
+    implementation 'io.opentelemetry:opentelemetry-api'
 
     implementation 'io.github.classgraph:classgraph'
     // testCompile dependencies are ONLY used in src/test, not src/main.
