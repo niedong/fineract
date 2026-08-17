@@ -11,7 +11,7 @@ resources:
 
 images:
   - name: apache/fineract
-    newTag: replay-unified-v1
+    newTag: replay-unified-v2-2081
 
 patches:
   - patch: |-
@@ -36,7 +36,7 @@ patches:
                   - name: OTEL_SERVICE_NAME
                     value: fineract-replay-unified
                   - name: OTEL_RESOURCE_ATTRIBUTES
-                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v1,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111
+                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v2-2081,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111|FINERACT-2081
                   - name: OTEL_EXPORTER_OTLP_ENDPOINT
                     value: http://tempo:4318
   - patch: |-
@@ -50,3 +50,9 @@ patches:
           metadata:
             labels:
               fineract.apache.org/replay: replay-unified
+          spec:
+            containers:
+              - name: postgres-exporter
+                env:
+                  - name: DATA_SOURCE_URI
+                    value: localhost:5432/fineract_default?sslmode=disable

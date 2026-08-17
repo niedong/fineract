@@ -27,7 +27,7 @@ services:
       postgresql:
         condition: service_healthy
     environment:
-      DATA_SOURCE_URI: postgresql:5432/postgres?sslmode=disable
+      DATA_SOURCE_URI: postgresql:5432/fineract_default?sslmode=disable
       DATA_SOURCE_USER: root
       DATA_SOURCE_PASS: postgres
     mem_limit: 64m
@@ -43,7 +43,7 @@ services:
     mem_limit: 512m
 
   fineract:
-    image: apache/fineract:replay-unified-v1
+    image: apache/fineract:replay-unified-v2-2081
     pull_policy: never
     restart: unless-stopped
     depends_on:
@@ -80,7 +80,7 @@ services:
       FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /tmp
       SPRING_PROFILES_ACTIVE: test,diagnostics
       OTEL_SERVICE_NAME: fineract-replay-unified
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v1,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v2-2081,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111|FINERACT-2081
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       OTEL_TRACES_EXPORTER: otlp

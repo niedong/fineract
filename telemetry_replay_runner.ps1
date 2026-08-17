@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet("2390", "2665", "2668", "2111", "all")]
+    [ValidateSet("2390", "2665", "2668", "2111", "2081", "all")]
     [string]$Scenario,
     [string]$ReplayScope = "fineract-replay-unified",
     [string]$TelemetryService,
@@ -26,6 +26,7 @@ $Scenarios = [ordered]@{
     "2665" = [pscustomobject]@{ Tags = "@TestRailId:C4698"; Description = "loan override NullPointerException" }
     "2668" = [pscustomobject]@{ Tags = "@FINERACT-2668"; Description = "repayment-template memory amplification" }
     "2111" = [pscustomobject]@{ Tags = "@FINERACT-2111"; Description = "loan transaction N+1 queries" }
+    "2081" = [pscustomobject]@{ Tags = $null; Description = "calendar-instance missing composite index" }
 }
 
 function Assert-ListeningPort {
@@ -91,7 +92,7 @@ function Invoke-ReplayScenario {
     Write-Host "Description: $($definition.Description)"
     Write-Host "Correlation ID: $correlationId" -ForegroundColor Cyan
 
-    if (-not $SkipClean) {
+    if ($ScenarioId -ne "2081" -and -not $SkipClean) {
         & .\gradlew.bat :fineract-e2e-tests-runner:clean | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Unable to clean the E2E runner before FINERACT-$ScenarioId."
@@ -99,37 +100,60 @@ function Invoke-ReplayScenario {
     }
 
     $env:REPLAY_CORRELATION_ID = $correlationId
-    $gradle = Start-Process -FilePath (Join-Path $PSScriptRoot "gradlew.bat") -ArgumentList @(
-        "-Duser.language=en",
-        "-Duser.country=US",
-        ":fineract-e2e-tests-runner:cucumber",
-        "--tags=$($definition.Tags)",
-        "-x",
-        ":fineract-e2e-tests-runner:allureReport"
-    ) -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+    if ($ScenarioId -eq "2081") {
+        $python = Join-Path $PSScriptRoot ".venv-python313\Scripts\python.exe"
+        if (-not (Test-Path -LiteralPath $python)) { $python = "python" }
+        $runner = Join-Path $PSScriptRoot "replay_calendar_index.py"
+        $process = Start-Process -FilePath $python -ArgumentList @(
+            $runner,
+            "--base-url=$BaseUrl",
+            "--database-host=$TestDbHostname",
+            "--database-port=$TestDbPort",
+            "--database-name=$TestDbName",
+            "--database-user=$TestDbUsername",
+            "--database-password=$TestDbPassword",
+            "--correlation-id=$correlationId"
+        ) -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+    } else {
+        $process = Start-Process -FilePath (Join-Path $PSScriptRoot "gradlew.bat") -ArgumentList @(
+            "-Duser.language=en",
+            "-Duser.country=US",
+            ":fineract-e2e-tests-runner:cucumber",
+            "--tags=$($definition.Tags)",
+            "-x",
+            ":fineract-e2e-tests-runner:allureReport"
+        ) -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+    }
     # Materialize the native process handle before it exits so Windows PowerShell
     # can reliably expose ExitCode after WaitForExit().
-    $null = $gradle.Handle
+    $null = $process.Handle
 
-    if ($gradle.WaitForExit($TimeoutSeconds * 1000)) {
-        $gradle.WaitForExit()
-        $gradle.Refresh()
-        $exitCode = $gradle.ExitCode
+    if ($process.WaitForExit($TimeoutSeconds * 1000)) {
+        $process.WaitForExit()
+        $process.Refresh()
+        $exitCode = $process.ExitCode
     } else {
         Write-Warning "FINERACT-$ScenarioId exceeded the configured $TimeoutSeconds-second limit."
-        & taskkill.exe /PID $gradle.Id /T /F 2>$null | Out-Null
+        & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null
         $exitCode = 124
     }
 
     $ended = Get-Date
     if (-not $SkipTelemetryLookup) {
-        Show-ReplayTelemetry -CorrelationId $correlationId
+        if ($ScenarioId -eq "2081") {
+            Show-ReplayTelemetry -CorrelationId "$correlationId-regression"
+            Show-ReplayTelemetry -CorrelationId "$correlationId-fixed"
+        } else {
+            Show-ReplayTelemetry -CorrelationId $correlationId
+        }
     }
     return [pscustomobject]@{
         Scenario = "FINERACT-$ScenarioId"
         Started = $started.ToString("o")
         Ended = $ended.ToString("o")
         CorrelationId = $correlationId
+        RegressionCorrelationId = if ($ScenarioId -eq "2081") { "$correlationId-regression" } else { $null }
+        FixedCorrelationId = if ($ScenarioId -eq "2081") { "$correlationId-fixed" } else { $null }
         ExitCode = $exitCode
     }
 }
@@ -146,7 +170,7 @@ $env:TESTDB_NAME = $TestDbName
 $env:TESTDB_USERNAME = $TestDbUsername
 $env:TESTDB_PASSWORD = $TestDbPassword
 
-$requested = if ($Scenario -eq "all") { @("2390", "2665", "2668", "2111") } else { @($Scenario) }
+$requested = if ($Scenario -eq "all") { @("2390", "2665", "2668", "2111", "2081") } else { @($Scenario) }
 $results = foreach ($scenarioId in $requested) { Invoke-ReplayScenario -ScenarioId $scenarioId }
 
 Write-Host ""
