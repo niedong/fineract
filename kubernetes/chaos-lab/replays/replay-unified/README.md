@@ -50,6 +50,8 @@ $env:TELEMETRY_SCOPE = "fineract-replay-unified"
 $env:TELEMETRY_SERVICE = "fineract-replay-unified"
 $env:TELEMETRY_APP_JOB = "fineract-replay-unified-server"
 $env:TELEMETRY_DB_JOB = "postgresql-replay-unified"
+$env:TELEMETRY_DATABASE_HOST = "127.0.0.1"
+$env:TELEMETRY_DATABASE_PORT = "65432"
 .\.venv-python313\Scripts\python.exe .\telemetry_api_server.py serve
 ```
 
@@ -93,6 +95,7 @@ python telemetry_api_client.py memory --since 1h --rows all
 python telemetry_api_client.py jvm --since 1h --rows all
 python telemetry_api_client.py database --since 1h --rows all
 python telemetry_api_client.py cpu --since 1h --rows all
+python telemetry_api_client.py table-detail m_calendar_instance --schema public --rows all
 ```
 
 Useful direct queries:

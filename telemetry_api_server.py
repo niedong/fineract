@@ -16,12 +16,20 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:  # Keeps non-database telemetry available after a partial install.
+    psycopg = None
+    dict_row = None
+
 
 DURATION_RE = re.compile(r"^(\d+)(ms|s|m|h|d|w)$")
 LABEL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TRACE_ID_RE = re.compile(r"^[0-9a-fA-F]{16,32}$")
 CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SYMBOL_PREFIX_RE = re.compile(r"^\S{1,256}$")
+DATABASE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]{0,62}$")
 JAVA_FRAME_RE = re.compile(
     r"^\s*at\s+(?P<symbol>[^\s(]+)"
     r"\((?P<file>[^:()]+):(?P<line>\d+)\)"
@@ -45,6 +53,12 @@ class Settings:
     loki_scope_label: str = os.getenv("TELEMETRY_LOKI_SCOPE_LABEL", "namespace")
     prom_container_label: str = os.getenv("TELEMETRY_PROM_CONTAINER_LABEL", "container")
     loki_container_label: str = os.getenv("TELEMETRY_LOKI_CONTAINER_LABEL", "container")
+    database_host: str = os.getenv("TELEMETRY_DATABASE_HOST", "127.0.0.1")
+    database_port: int = int(os.getenv("TELEMETRY_DATABASE_PORT", "65432"))
+    database_name: str = os.getenv("TELEMETRY_DATABASE_NAME", "fineract_default")
+    database_user: str = os.getenv("TELEMETRY_DATABASE_USER", "root")
+    database_password: str = os.getenv("TELEMETRY_DATABASE_PASSWORD", "postgres")
+    database_schemas: str = os.getenv("TELEMETRY_DATABASE_SCHEMAS", "public")
 
 
 CFG = Settings()
@@ -358,15 +372,17 @@ def database(
     scope: str | None = None,
     job: str | None = None,
     database_pattern: str = "fineract_.*",
+    table: str = "m_calendar_instance",
     metric: str = Query(
         "availability",
-        pattern="^(availability|connections|commits_rate|rollbacks_rate|database_size)$",
+        pattern="^(availability|connections|commits_rate|rollbacks_rate|database_size|seq_scans|index_scans|rows_seq_read|rows_index_fetched)$",
     ),
 ) -> dict[str, Any]:
     selected_scope, _, _ = scope_matchers(scope)
     selected_job = job or CFG.db_job
     base = match("job", selected_job) if selected_job else ""
     selected_db = join(base, match("datname", database_pattern, regex=True))
+    selected_table = join(selected_db, match("relname", table))
     queries = {
         "availability": (f"max(pg_up{{{base}}})", "boolean"),
         "connections": (f"sum(pg_stat_database_numbackends{{{selected_db}}})", "connections"),
@@ -382,6 +398,13 @@ def database(
             f"sum(pg_database_size_bytes{{{selected_db}}}) / {MEBIBYTE}",
             "MiB",
         ),
+        "seq_scans": (f"sum(pg_stat_user_tables_seq_scan{{{selected_table}}})", "scans"),
+        "index_scans": (f"sum(pg_stat_user_tables_idx_scan{{{selected_table}}})", "scans"),
+        "rows_seq_read": (f"sum(pg_stat_user_tables_seq_tup_read{{{selected_table}}})", "rows"),
+        "rows_index_fetched": (
+            f"sum(pg_stat_user_tables_idx_tup_fetch{{{selected_table}}})",
+            "rows",
+        ),
     }
     descriptions = {
         "availability": "Whether the PostgreSQL exporter can reach the database.",
@@ -389,6 +412,10 @@ def database(
         "commits_rate": "Committed PostgreSQL transactions per second.",
         "rollbacks_rate": "Rolled-back PostgreSQL transactions per second.",
         "database_size": "Combined size of matching Fineract databases in MiB.",
+        "seq_scans": "Sequential scans executed against the selected PostgreSQL table.",
+        "index_scans": "Index scans executed against the selected PostgreSQL table.",
+        "rows_seq_read": "Rows read by sequential scans of the selected PostgreSQL table.",
+        "rows_index_fetched": "Rows fetched through index scans of the selected PostgreSQL table.",
     }
     query, unit = queries[metric]
     result = prometheus(
@@ -398,8 +425,176 @@ def database(
         "name": selected_scope,
         "job": selected_job,
         "database_pattern": database_pattern,
+        "table": table,
     }
     return result
+
+
+def database_connection() -> Any:
+    if psycopg is None:
+        raise HTTPException(503, "PostgreSQL metadata support is not installed.")
+    try:
+        return psycopg.connect(
+            host=CFG.database_host,
+            port=CFG.database_port,
+            dbname=CFG.database_name,
+            user=CFG.database_user,
+            password=CFG.database_password,
+            connect_timeout=5,
+            autocommit=True,
+            options="-c default_transaction_read_only=on -c statement_timeout=5000",
+            row_factory=dict_row,
+        )
+    except Exception as exc:
+        raise HTTPException(502, "PostgreSQL metadata connection is unavailable.") from exc
+
+
+def catalog_rows(connection: Any, statement: str, parameters: tuple[Any, ...]) -> list[dict[str, Any]]:
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(statement, parameters)
+            return list(cursor.fetchall())
+    except Exception as exc:
+        raise HTTPException(502, "PostgreSQL catalog query failed.") from exc
+
+
+@app.get("/tools/database/tables/{table}")
+def database_table_detail(table: str, schema: str = "public") -> dict[str, Any]:
+    """Return bounded, read-only PostgreSQL catalog metadata for one table."""
+    if not DATABASE_IDENTIFIER_RE.fullmatch(schema) or not DATABASE_IDENTIFIER_RE.fullmatch(table):
+        raise HTTPException(422, "Schema and table must be ordinary PostgreSQL identifiers.")
+    allowed_schemas = {item.strip() for item in CFG.database_schemas.split(",") if item.strip()}
+    if schema not in allowed_schemas:
+        raise HTTPException(403, f"Schema '{schema}' is not enabled for metadata inspection.")
+
+    connection = database_connection()
+    try:
+        identity = catalog_rows(
+            connection,
+            """
+            SELECT n.nspname AS schema_name,
+                   c.relname AS table_name,
+                   CASE c.relkind
+                     WHEN 'r' THEN 'BASE TABLE'
+                     WHEN 'p' THEN 'PARTITIONED TABLE'
+                     WHEN 'v' THEN 'VIEW'
+                     WHEN 'm' THEN 'MATERIALIZED VIEW'
+                     WHEN 'f' THEN 'FOREIGN TABLE'
+                   END AS table_type
+              FROM pg_catalog.pg_class c
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = %s AND c.relname = %s
+               AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+            """,
+            (schema, table),
+        )
+        if not identity:
+            raise HTTPException(404, f"Table '{schema}.{table}' does not exist.")
+
+        columns = catalog_rows(
+            connection,
+            """
+            SELECT a.attname AS name,
+                   a.attnum AS ordinal_position,
+                   pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                   NOT a.attnotnull AS nullable,
+                   pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS default_value
+              FROM pg_catalog.pg_attribute a
+              JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+              LEFT JOIN pg_catalog.pg_attrdef d
+                     ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+             WHERE n.nspname = %s AND c.relname = %s
+               AND a.attnum > 0 AND NOT a.attisdropped
+             ORDER BY a.attnum
+            """,
+            (schema, table),
+        )
+        indexes = catalog_rows(
+            connection,
+            """
+            SELECT index_class.relname AS index_name,
+                   index_data.indisunique AS unique,
+                   index_data.indisprimary AS primary_key,
+                   access_method.amname AS method,
+                   index_data.indisvalid AS valid,
+                   index_data.indisready AS ready,
+                   ARRAY(
+                     SELECT pg_catalog.pg_get_indexdef(index_data.indexrelid, position, true)
+                       FROM generate_series(1, index_data.indnkeyatts) AS position
+                      ORDER BY position
+                   ) AS columns,
+                   pg_catalog.pg_get_expr(index_data.indpred, index_data.indrelid) AS predicate,
+                   pg_catalog.pg_get_indexdef(index_data.indexrelid) AS definition
+              FROM pg_catalog.pg_index index_data
+              JOIN pg_catalog.pg_class table_class ON table_class.oid = index_data.indrelid
+              JOIN pg_catalog.pg_namespace n ON n.oid = table_class.relnamespace
+              JOIN pg_catalog.pg_class index_class ON index_class.oid = index_data.indexrelid
+              JOIN pg_catalog.pg_am access_method ON access_method.oid = index_class.relam
+             WHERE n.nspname = %s AND table_class.relname = %s
+             ORDER BY index_data.indisprimary DESC, index_class.relname
+            """,
+            (schema, table),
+        )
+        constraints = catalog_rows(
+            connection,
+            """
+            SELECT constraint_data.conname AS name,
+                   CASE constraint_data.contype
+                     WHEN 'p' THEN 'PRIMARY KEY'
+                     WHEN 'f' THEN 'FOREIGN KEY'
+                     WHEN 'u' THEN 'UNIQUE'
+                     WHEN 'c' THEN 'CHECK'
+                     WHEN 'x' THEN 'EXCLUSION'
+                     WHEN 'n' THEN 'NOT NULL'
+                   END AS type,
+                   pg_catalog.pg_get_constraintdef(constraint_data.oid, true) AS definition
+              FROM pg_catalog.pg_constraint constraint_data
+              JOIN pg_catalog.pg_class c ON c.oid = constraint_data.conrelid
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = %s AND c.relname = %s
+             ORDER BY constraint_data.contype, constraint_data.conname
+            """,
+            (schema, table),
+        )
+        statistics = catalog_rows(
+            connection,
+            """
+            SELECT c.reltuples::bigint AS estimated_rows,
+                   COALESCE(stats.n_live_tup, 0) AS live_rows,
+                   COALESCE(stats.n_dead_tup, 0) AS dead_rows,
+                   COALESCE(stats.seq_scan, 0) AS sequential_scans,
+                   COALESCE(stats.seq_tup_read, 0) AS sequential_rows_read,
+                   COALESCE(stats.idx_scan, 0) AS index_scans,
+                   COALESCE(stats.idx_tup_fetch, 0) AS index_rows_fetched,
+                   pg_catalog.pg_relation_size(c.oid) AS table_size_bytes,
+                   pg_catalog.pg_indexes_size(c.oid) AS indexes_size_bytes,
+                   pg_catalog.pg_total_relation_size(c.oid) AS total_size_bytes,
+                   round(pg_catalog.pg_relation_size(c.oid)::numeric / 1048576, 3) AS table_size_mib,
+                   round(pg_catalog.pg_indexes_size(c.oid)::numeric / 1048576, 3) AS indexes_size_mib,
+                   round(pg_catalog.pg_total_relation_size(c.oid)::numeric / 1048576, 3) AS total_size_mib,
+                   stats.last_analyze,
+                   stats.last_autoanalyze,
+                   stats.last_vacuum,
+                   stats.last_autovacuum
+              FROM pg_catalog.pg_class c
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+              LEFT JOIN pg_catalog.pg_stat_user_tables stats ON stats.relid = c.oid
+             WHERE n.nspname = %s AND c.relname = %s
+            """,
+            (schema, table),
+        )
+    finally:
+        connection.close()
+
+    return {
+        "description": "Read-only PostgreSQL table definition, indexes, constraints, and statistics.",
+        "table": identity[0],
+        "columns": columns,
+        "indexes": indexes,
+        "constraints": constraints,
+        "statistics": statistics[0] if statistics else {},
+    }
 
 
 def loki_results(raw: Any) -> list[dict[str, Any]]:

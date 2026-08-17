@@ -51,6 +51,10 @@ ALL_METRICS = {
             "commits_rate",
             "rollbacks_rate",
             "database_size",
+            "seq_scans",
+            "index_scans",
+            "rows_seq_read",
+            "rows_index_fetched",
         ),
     },
 }
@@ -447,6 +451,68 @@ def render(
             else "No application source frames.",
         ]
         note = selection_note(rows, len(all_frames), "source frames")
+        if note:
+            lines.append(f"\n{note}")
+    return "\n".join(lines) + "\n"
+
+
+def render_table_detail(
+    value: dict[str, Any], output_format: str, rows: RowSelection
+) -> str:
+    bounded = copy.deepcopy(value)
+    for key in ("columns", "indexes", "constraints"):
+        bounded[key] = select_rows(value.get(key, []), rows)
+    if output_format == "json":
+        return json.dumps(bounded, indent=2, ensure_ascii=False) + "\n"
+
+    markdown = output_format == "markdown"
+    heading = "# " if markdown else ""
+    lines = [heading + value.get("description", "PostgreSQL table detail.")]
+    identity = value.get("table", {})
+    lines += [
+        "",
+        "## Table" if markdown else "TABLE",
+        table(
+            ["Schema", "Name", "Type"],
+            [[identity.get("schema_name"), identity.get("table_name"), identity.get("table_type")]],
+            markdown,
+        ),
+        "",
+        "## Statistics" if markdown else "STATISTICS",
+        table(
+            ["Statistic", "Value"],
+            [[key.replace("_", " ").title(), item] for key, item in value.get("statistics", {}).items()],
+            markdown,
+        ),
+    ]
+    sections = (
+        (
+            "columns",
+            ["Ordinal", "Name", "Data Type", "Nullable", "Default"],
+            ("ordinal_position", "name", "data_type", "nullable", "default_value"),
+        ),
+        (
+            "indexes",
+            ["Name", "Unique", "Primary", "Method", "Valid", "Ready", "Columns (ordered)", "Predicate"],
+            ("index_name", "unique", "primary_key", "method", "valid", "ready", "columns", "predicate"),
+        ),
+        (
+            "constraints",
+            ["Name", "Type", "Definition"],
+            ("name", "type", "definition"),
+        ),
+    )
+    for key, headers, fields in sections:
+        all_items = value.get(key, [])
+        items = bounded.get(key, [])
+        lines += [
+            "",
+            f"## {key.title()}" if markdown else key.upper(),
+            table(headers, [[item.get(field) for field in fields] for item in items], markdown)
+            if items
+            else f"No {key}.",
+        ]
+        note = selection_note(rows, len(all_items), key)
         if note:
             lines.append(f"\n{note}")
     return "\n".join(lines) + "\n"
@@ -957,7 +1023,11 @@ Metrics:
   connections    active database backends
   commits_rate   committed transactions per second
   rollbacks_rate rolled-back transactions per second
-  database_size  matching database size in MiB""",
+  database_size  matching database size in MiB
+  seq_scans      sequential scans of the selected table
+  index_scans    index scans of the selected table
+  rows_seq_read  rows read by sequential scans
+  rows_index_fetched rows fetched through index scans""",
         (
             "python telemetry_api_client.py database --since 15m",
             "python telemetry_api_client.py database --metric connections --since 1h --rows all",
@@ -967,7 +1037,17 @@ Metrics:
     add_metric(database)
     database.add_argument(
         "--metric",
-        choices=("availability", "connections", "commits_rate", "rollbacks_rate", "database_size"),
+        choices=(
+            "availability",
+            "connections",
+            "commits_rate",
+            "rollbacks_rate",
+            "database_size",
+            "seq_scans",
+            "index_scans",
+            "rows_seq_read",
+            "rows_index_fetched",
+        ),
         default="availability",
         help="PostgreSQL measurement to query (default: availability)",
     )
@@ -979,6 +1059,29 @@ Metrics:
         "--database-pattern",
         default="fineract_.*",
         help="regular expression matched against PostgreSQL database names (default: fineract_.*)",
+    )
+    database.add_argument(
+        "--table",
+        default="m_calendar_instance",
+        help="table name used by table-scan metric variants (default: m_calendar_instance)",
+    )
+
+    table_detail = add_command(
+        commands,
+        "table-detail",
+        "inspect one PostgreSQL table",
+        "Show the read-only PostgreSQL catalog definition, ordered index columns, constraints, sizes, and scan statistics for one table.",
+        (
+            "python telemetry_api_client.py table-detail m_calendar_instance",
+            "python telemetry_api_client.py table-detail m_calendar_instance --schema public --format json",
+        ),
+    )
+    add_display(table_detail)
+    table_detail.add_argument("table", help="PostgreSQL table name to inspect")
+    table_detail.add_argument(
+        "--schema",
+        default="public",
+        help="PostgreSQL schema name (default: public; must be allowed by the server)",
     )
 
     logs = add_command(
@@ -1189,6 +1292,13 @@ def main() -> int:
                 args.full_path,
                 args.full_symbol,
             )
+        elif args.command == "table-detail":
+            value = get_json(
+                args.api_url,
+                f"/tools/database/tables/{urllib.parse.quote(args.table, safe='')}",
+                {"schema": args.schema},
+            )
+            content = render_table_detail(value, args.format, rows)
         else:
             endpoints = {
                 "cpu": "/tools/metrics/cpu",
