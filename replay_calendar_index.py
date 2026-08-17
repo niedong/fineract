@@ -112,6 +112,13 @@ def calendar_requests(args: argparse.Namespace, phase: str, correlation_id: str,
     return samples
 
 
+def table_detail(api_url: str) -> dict[str, Any]:
+    url = f"{api_url.rstrip('/')}/tools/database/tables/m_calendar_instance?schema=public"
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="https://127.0.0.1:10443")
@@ -129,6 +136,10 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--request-timeout", type=int, default=120)
     parser.add_argument("--correlation-id")
     parser.add_argument("--report-directory", type=Path)
+    parser.add_argument(
+        "--telemetry-api-url",
+        help="optional telemetry API URL used to capture table metadata in each phase",
+    )
     return parser.parse_args()
 
 
@@ -200,7 +211,14 @@ def main() -> int:
         (report_directory / "regression-plan.txt").write_text("\n".join(regression_plan) + "\n", encoding="utf-8")
         print("\n".join(regression_plan))
         regression_requests = calendar_requests(args, "regression", regression_id, target_entity_id)
+        time.sleep(1)  # PostgreSQL publishes cumulative table statistics asynchronously.
+        execute(connection, "SELECT pg_stat_clear_snapshot()")
         regression_stats = table_stats(connection)
+        regression_detail = table_detail(args.telemetry_api_url) if args.telemetry_api_url else None
+        if regression_detail:
+            (report_directory / "regression-table-detail.json").write_text(
+                json.dumps(regression_detail, indent=2) + "\n", encoding="utf-8"
+            )
         if args.observation_seconds:
             time.sleep(args.observation_seconds)
 
@@ -216,7 +234,14 @@ def main() -> int:
         (report_directory / "fixed-plan.txt").write_text("\n".join(fixed_plan) + "\n", encoding="utf-8")
         print("\n".join(fixed_plan))
         fixed_requests = calendar_requests(args, "fixed", fixed_id, target_entity_id)
+        time.sleep(1)
+        execute(connection, "SELECT pg_stat_clear_snapshot()")
         fixed_stats = table_stats(connection)
+        fixed_detail = table_detail(args.telemetry_api_url) if args.telemetry_api_url else None
+        if fixed_detail:
+            (report_directory / "fixed-table-detail.json").write_text(
+                json.dumps(fixed_detail, indent=2) + "\n", encoding="utf-8"
+            )
         if args.observation_seconds:
             time.sleep(args.observation_seconds)
     finally:
@@ -235,6 +260,8 @@ def main() -> int:
         "index": INDEX_NAME,
         "regression_table_stats": regression_stats,
         "fixed_table_stats": fixed_stats,
+        "regression_indexes": [item["index_name"] for item in (regression_detail or {}).get("indexes", [])],
+        "fixed_indexes": [item["index_name"] for item in (fixed_detail or {}).get("indexes", [])],
         "requests": regression_requests + fixed_requests,
     }
     (report_directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
