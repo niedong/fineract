@@ -64,6 +64,8 @@ patches:
                     value: "true"
                   - name: FINERACT_REPLAY_EXTERNAL_EVENTS_ENABLED
                     value: "true"
+                  - name: FINERACT_EVENTS_EXTERNAL_ENABLED
+                    value: "true"
   - patch: |-
       apiVersion: apps/v1
       kind: StatefulSet
@@ -77,6 +79,14 @@ patches:
               fineract.apache.org/replay: replay-unified
           spec:
             containers:
+              - name: postgresql
+                args:
+                  - -c
+                  - shared_preload_libraries=pg_stat_statements
+                  - -c
+                  - pg_stat_statements.track=all
+                  - -c
+                  - pg_stat_statements.track_planning=on
               - name: postgres-exporter
                 env:
                   - name: DATA_SOURCE_URI

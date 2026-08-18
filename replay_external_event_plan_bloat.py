@@ -150,7 +150,10 @@ def seed_id(connection: Any) -> int:
         if row is None:
             raise RuntimeError("Fineract did not persist a ClientCreateBusinessEvent seed event.")
         event_id = int(row["id"])
-        cursor.execute("UPDATE m_external_event SET status = 'SENT', sent_at = now() WHERE id = %s", (event_id,))
+        # Creating/activating the seed client can enqueue more than one genuine
+        # business event. Drain every pre-fixture event so the configured batch
+        # contains only the cloned rows whose query shape is being measured.
+        cursor.execute("UPDATE m_external_event SET status = 'SENT', sent_at = now() WHERE status = 'TO_BE_SENT'")
         return event_id
 
 

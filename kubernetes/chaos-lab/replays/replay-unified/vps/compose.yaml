@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: postgres
       PGDATA: /var/lib/postgresql/data/pgdata
-    command: [postgres, -c, shared_buffers=96MB, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, max_connections=100]
+    command: [postgres, -c, shared_buffers=96MB, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, max_connections=100, -c, shared_preload_libraries=pg_stat_statements, -c, pg_stat_statements.track=all, -c, pg_stat_statements.track_planning=on]
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
@@ -96,6 +96,7 @@ services:
       FINERACT_REPLAY_AMORTIZATION_INDEX_ENABLED: "true"
       FINERACT_REPLAY_JDBC_METADATA_ENABLED: "true"
       FINERACT_REPLAY_EXTERNAL_EVENTS_ENABLED: "true"
+      FINERACT_EVENTS_EXTERNAL_ENABLED: "true"
       FINERACT_LOGGING_HTTP_CORRELATION_ID_ENABLED: "true"
       FINERACT_INSECURE_HTTP_CLIENT: "true"
       FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /tmp
