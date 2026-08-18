@@ -327,7 +327,12 @@ public class DelinquencyReadPlatformServiceImpl implements DelinquencyReadPlatfo
             }
         }
 
-        final LocalDate lastTransactionDate = loanTransactionRepository.findLastRepaymentLikeTransactionDate(loan).orElse(null);
+        LocalDate lastTransactionDate = null;
+        for (final LoanTransaction transaction : loan.getLoanTransactions()) {
+            if (transaction.isRepaymentLikeType() && transaction.isGreaterThanZero()) {
+                lastTransactionDate = transaction.getTransactionDate();
+            }
+        }
 
         LocalDate possibleNextRepaymentDate = earliestUnpaidInstallmentDate;
         if (DateUtils.isAfter(lastTransactionDate, earliestUnpaidInstallmentDate)) {
