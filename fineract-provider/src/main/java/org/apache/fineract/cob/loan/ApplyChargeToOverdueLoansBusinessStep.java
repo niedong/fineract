@@ -19,7 +19,11 @@
 package org.apache.fineract.cob.loan;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.OverdueLoanScheduleData;
 import org.apache.fineract.portfolio.loanaccount.service.LoanChargeWritePlatformService;
@@ -30,15 +34,20 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ApplyChargeToOverdueLoansBusinessStep implements LoanCOBBusinessStep {
 
+    private final ConfigurationDomainService configurationDomainService;
     private final LoanReadPlatformService loanReadPlatformService;
     private final LoanChargeWritePlatformService loanChargeWritePlatformService;
 
     @Override
     public Loan execute(Loan loan) {
-        final Collection<OverdueLoanScheduleData> overdueLoanScheduleDataList = loanReadPlatformService
-                .retrieveAllOverdueInstallmentsForLoan(loan);
-        if (!overdueLoanScheduleDataList.isEmpty()) {
-            loanChargeWritePlatformService.applyOverdueChargesForLoan(loan.getId(), overdueLoanScheduleDataList);
+        final Long penaltyWaitPeriod = configurationDomainService.retrievePenaltyWaitPeriod();
+        final Boolean backdatePenalties = configurationDomainService.isBackdatePenaltiesEnabled();
+        final Collection<OverdueLoanScheduleData> allOverdueInstallments = loanReadPlatformService
+                .retrieveAllLoansWithOverdueInstallments(penaltyWaitPeriod, backdatePenalties);
+        final Map<Long, List<OverdueLoanScheduleData>> overdueByLoan = allOverdueInstallments.stream()
+                .collect(Collectors.groupingBy(OverdueLoanScheduleData::getLoanId));
+        for (List<OverdueLoanScheduleData> overdueInstallments : overdueByLoan.values()) {
+            loanChargeWritePlatformService.applyOverdueChargesForLoan(loan.getId(), overdueInstallments);
         }
         return loan;
     }

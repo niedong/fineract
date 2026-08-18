@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.Collections;
 import java.util.List;
+import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.OverdueLoanScheduleData;
 import org.apache.fineract.portfolio.loanaccount.service.LoanChargeWritePlatformService;
@@ -38,15 +39,19 @@ import org.junit.jupiter.api.Test;
 
 public class ApplyChargeToOverdueLoansBusinessStepTest {
 
+    private ConfigurationDomainService configurationDomainService;
     private LoanReadPlatformService loanReadPlatformService;
     private LoanChargeWritePlatformService loanChargeWritePlatformService;
     private ApplyChargeToOverdueLoansBusinessStep applyChargeToOverdueLoansBusinessStep;
 
     @BeforeEach
     public void setUp() {
+        configurationDomainService = mock(ConfigurationDomainService.class);
+        when(configurationDomainService.retrievePenaltyWaitPeriod()).thenReturn(0L);
+        when(configurationDomainService.isBackdatePenaltiesEnabled()).thenReturn(false);
         loanReadPlatformService = mock(LoanReadPlatformService.class);
         loanChargeWritePlatformService = mock(LoanChargeWritePlatformService.class);
-        applyChargeToOverdueLoansBusinessStep = new ApplyChargeToOverdueLoansBusinessStep(loanReadPlatformService,
+        applyChargeToOverdueLoansBusinessStep = new ApplyChargeToOverdueLoansBusinessStep(configurationDomainService, loanReadPlatformService,
                 loanChargeWritePlatformService);
     }
 
@@ -54,7 +59,7 @@ public class ApplyChargeToOverdueLoansBusinessStepTest {
     public void testExecute_WhenNoOverdueInstallments_ShouldNotApplyCharges() {
         Loan loan = mock(Loan.class);
 
-        when(loanReadPlatformService.retrieveAllOverdueInstallmentsForLoan(loan)).thenReturn(Collections.emptyList());
+        when(loanReadPlatformService.retrieveAllLoansWithOverdueInstallments(0L, false)).thenReturn(Collections.emptyList());
 
         Loan result = applyChargeToOverdueLoansBusinessStep.execute(loan);
 
@@ -70,7 +75,8 @@ public class ApplyChargeToOverdueLoansBusinessStepTest {
         List<OverdueLoanScheduleData> overdueList = Collections.singletonList(overdueData);
 
         when(loan.getId()).thenReturn(testId);
-        when(loanReadPlatformService.retrieveAllOverdueInstallmentsForLoan(loan)).thenReturn(overdueList);
+        when(overdueData.getLoanId()).thenReturn(testId);
+        when(loanReadPlatformService.retrieveAllLoansWithOverdueInstallments(0L, false)).thenReturn(overdueList);
 
         Loan result = applyChargeToOverdueLoansBusinessStep.execute(loan);
 
