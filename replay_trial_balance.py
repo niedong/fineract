@@ -29,6 +29,7 @@ def main():
     parser.add_argument("--database-container", default="postgresql")
     parser.add_argument("--database", default="fineract_default")
     parser.add_argument("--database-user", default="root")
+    parser.add_argument("--db-dsn", help="Direct PostgreSQL DSN (used by Docker/VPS deployments instead of kubectl).")
     parser.add_argument("--username", default="mifos")
     parser.add_argument("--password", default="password")
     parser.add_argument("--phase", choices=("regression", "fixed"), required=True)
@@ -45,10 +46,11 @@ def main():
     correlation_id = base_id if base_id.endswith("-" + args.phase) else base_id + "-" + args.phase
     if args.prepare_fixture is not None:
         prepare_fixture(args.prepare_fixture, args.namespace, args.database_pod, args.database_container,
-                        args.database, args.database_user)
-    apply_phase(args.phase, args.namespace, args.database_pod, args.database_container, args.database, args.database_user)
+                        args.database, args.database_user, args.db_dsn)
+    apply_phase(args.phase, args.namespace, args.database_pod, args.database_container, args.database, args.database_user,
+                args.db_dsn)
     plan = explain_phase(args.phase, args.end_date, args.office_id, args.namespace, args.database_pod,
-                         args.database_container, args.database, args.database_user)
+                         args.database_container, args.database, args.database_user, args.db_dsn)
     if args.plan_output:
         Path(args.plan_output).write_text(plan, encoding="utf-8")
 
@@ -73,8 +75,10 @@ def main():
     print("Replay started Correlation ID: " + correlation_id)
     print(json.dumps(result, indent=2))
     if args.cleanup_after:
-        cleanup_fixture(args.namespace, args.database_pod, args.database_container, args.database, args.database_user)
-        restore_baseline(args.namespace, args.database_pod, args.database_container, args.database, args.database_user)
+        cleanup_fixture(args.namespace, args.database_pod, args.database_container, args.database, args.database_user,
+                        args.db_dsn)
+        restore_baseline(args.namespace, args.database_pod, args.database_container, args.database, args.database_user,
+                         args.db_dsn)
 
 
 if __name__ == "__main__":

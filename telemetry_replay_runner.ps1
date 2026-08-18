@@ -143,25 +143,17 @@ function Invoke-ReplayScenario {
             "1724" { $runner = "replay_jms_session_leak.py"; $arguments = @("--phase=regression", "--batches=200", "--events-per-batch=4", "--payload-bytes=1024") }
             "1981" { $runner = "replay_emi_recomputation.py"; $arguments = @("--phase=regression", "--installments=12", "--repeats=3") }
             "2234" { $runner = "replay_transaction_materialization.py"; $arguments = @("--phase=regression", "--loan-id=1", "--iterations=100") }
-            "1926" { $runner = "replay_trial_balance.py"; $arguments = @("--phase=regression", "--namespace=$ReplayScope", "--prepare-fixture=50000", "--cleanup-after") }
+            "1926" { $runner = "replay_trial_balance.py"; $arguments = @("--phase=regression", "--db-dsn=$dbDsn", "--prepare-fixture=50000", "--cleanup-after") }
             "1495" { $runner = "replay_savings_interest_persistence.py"; $arguments = @("--phase=regression", "--db-dsn=$dbDsn", "--accounts=20", "--thread-pool-size=2", "--batch-size=10") }
             "1909" { $runner = "replay_command_deadlock.py"; $arguments = @("--phase=regression", "--db-dsn=$dbDsn", "--pairs=5") }
             "2559" { $runner = "replay_redundant_classification_query.py"; $arguments = @("--loan-product-id=1", "--iterations=200") }
-            "2348" {
-                $runner = "replay_amortization_indexes.ps1"
-                $arguments = @("-Namespace", $ReplayScope, "-BaseUrl", $BaseUrl, "-Rows", "250000", "-Iterations", "3", "-ObservationSeconds", "0", "-CorrelationId", $correlationId)
-            }
+            "2348" { $runner = "replay_amortization_indexes.py"; $arguments = @("--db-dsn=$dbDsn", "--rows=250000", "--iterations=3") }
             "2181" { $runner = "replay_jdbc_metadata.py"; $arguments = @("--phase=regression", "--max-relations=100") }
             "2455" { $runner = "replay_external_event_plan_bloat.py"; $arguments = @("--phase=regression", "--db-dsn=$dbDsn", "--batch-sizes=1,10,50,100,250") }
         }
-        if ($ScenarioId -ne "2348") {
-            $arguments += @("--base-url=$BaseUrl", "--correlation-id=$correlationId")
-            $process = Start-Process -FilePath $python -ArgumentList (@((Join-Path $PSScriptRoot $runner)) + $arguments) `
-                -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
-        } else {
-            $process = Start-Process -FilePath "powershell.exe" -ArgumentList (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot $runner)) + $arguments) `
-                -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
-        }
+        $arguments += @("--base-url=$BaseUrl", "--correlation-id=$correlationId")
+        $process = Start-Process -FilePath $python -ArgumentList (@((Join-Path $PSScriptRoot $runner)) + $arguments) `
+            -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
     }
     # Materialize the native process handle before it exits so Windows PowerShell
     # can reliably expose ExitCode after WaitForExit().

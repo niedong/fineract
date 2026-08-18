@@ -36,7 +36,16 @@ def query_for_phase(phase: str) -> str:
 
 
 def _psql(statement: str, namespace: str, pod: str, container: str, database: str, username: str,
-          capture_output: bool = False) -> str:
+          capture_output: bool = False, dsn: str | None = None) -> str:
+    if dsn:
+        import psycopg
+
+        with psycopg.connect(dsn, autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(statement)
+                if capture_output and cursor.description:
+                    return "\n".join(str(row[0]) for row in cursor.fetchall()) + "\n"
+        return ""
     command = [
         "kubectl", "exec", "-i", "-n", namespace, pod, "-c", container, "--",
         "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", username, "-d", database,
@@ -46,7 +55,8 @@ def _psql(statement: str, namespace: str, pod: str, container: str, database: st
     return completed.stdout.decode("utf-8", errors="replace") if completed.stdout else ""
 
 
-def apply_phase(phase: str, namespace: str, pod: str, container: str, database: str, username: str) -> None:
+def apply_phase(phase: str, namespace: str, pod: str, container: str, database: str, username: str,
+                dsn: str | None = None) -> None:
     query = query_for_phase(phase)
     quoted_query = query.replace("'", "''")
     quoted_name = REPORT_NAME.replace("'", "''")
@@ -57,16 +67,17 @@ def apply_phase(phase: str, namespace: str, pod: str, container: str, database: 
         f"WHERE report_name = '{quoted_name}';\n"
         "COMMIT;\n"
     )
-    _psql(statement, namespace, pod, container, database, username)
+    _psql(statement, namespace, pod, container, database, username, dsn=dsn)
 
 
 def explain_phase(phase: str, end_date: str, office_id: int, namespace: str, pod: str, container: str, database: str,
-                  username: str) -> str:
+                  username: str, dsn: str | None = None) -> str:
     query = query_for_phase(phase).replace("${endDate}", end_date).replace("${officeId}", str(office_id))
-    return _psql("EXPLAIN (ANALYZE, BUFFERS) " + query + ";\n", namespace, pod, container, database, username, True)
+    return _psql("EXPLAIN (ANALYZE, BUFFERS) " + query + ";\n", namespace, pod, container, database, username, True, dsn)
 
 
-def prepare_fixture(rows: int, namespace: str, pod: str, container: str, database: str, username: str) -> None:
+def prepare_fixture(rows: int, namespace: str, pod: str, container: str, database: str, username: str,
+                    dsn: str | None = None) -> None:
     if rows <= 0 or rows > 200_000:
         raise ValueError("fixture rows must be between 1 and 200000")
     statement = f"""
@@ -86,20 +97,22 @@ FROM generate_series(1, {rows}) AS g;
 ANALYZE acc_gl_journal_entry;
 SELECT count(*) AS fixture_rows FROM acc_gl_journal_entry WHERE transaction_id LIKE '{FIXTURE_PREFIX}%';
 """
-    _psql(statement, namespace, pod, container, database, username)
+    _psql(statement, namespace, pod, container, database, username, dsn=dsn)
 
 
-def cleanup_fixture(namespace: str, pod: str, container: str, database: str, username: str) -> None:
+def cleanup_fixture(namespace: str, pod: str, container: str, database: str, username: str,
+                    dsn: str | None = None) -> None:
     statement = f"""
 DELETE FROM acc_gl_journal_entry WHERE transaction_id LIKE '{FIXTURE_PREFIX}%';
 ANALYZE acc_gl_journal_entry;
 """
-    _psql(statement, namespace, pod, container, database, username)
+    _psql(statement, namespace, pod, container, database, username, dsn=dsn)
 
 
-def restore_baseline(namespace: str, pod: str, container: str, database: str, username: str) -> None:
+def restore_baseline(namespace: str, pod: str, container: str, database: str, username: str,
+                     dsn: str | None = None) -> None:
     query = _report_sql(BASELINE_CHANGELOG, "postgresql")
     quoted_query = query.replace("'", "''")
     quoted_name = REPORT_NAME.replace("'", "''")
     statement = f"UPDATE stretchy_report SET report_sql = '{quoted_query}' WHERE report_name = '{quoted_name}';\n"
-    _psql(statement, namespace, pod, container, database, username)
+    _psql(statement, namespace, pod, container, database, username, dsn=dsn)

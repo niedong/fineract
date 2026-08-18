@@ -50,7 +50,7 @@ services:
     mem_limit: 256m
 
   fineract:
-    image: apache/fineract:replay-unified-v3-sixteen
+    image: ${FINERACT_IMAGE:-apache/fineract:replay-unified-v3-sixteen}
     pull_policy: never
     restart: unless-stopped
     depends_on:
