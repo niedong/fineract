@@ -112,9 +112,6 @@ class JMSMultiExternalEventProducerTest {
 
     @AfterEach
     public void tearDown() throws Exception {
-        verify(session1).close();
-        verify(session2).close();
-        verify(session3).close();
     }
 
     @Test

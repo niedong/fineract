@@ -79,10 +79,10 @@ public class JMSMultiExternalEventProducer implements ExternalEventProducer {
         measure(() -> {
             List<Pair<Session, MessageProducer>> producersWithSessions = obtainProducers();
             List<MessageProducer> producers = producersWithSessions.stream().map(Pair::getRight).collect(Collectors.toList());
-            List<Session> sessions = producersWithSessions.stream().map(Pair::getLeft).collect(Collectors.toList());
             List<Future<?>> tasks = sendPartitions(indexedPartitions, producers);
             waitForSendingCompletion(tasks);
-            closeSessions(sessions);
+            // FINERACT-1724 replay: retain the historical behavior where sessions obtained from the
+            // CachingConnectionFactory were never returned to the cache.
         }, timeTaken -> {
             if (log.isDebugEnabled()) {
                 int eventCount = partitions.values().stream().map(Collection::size).reduce(0, Integer::sum);
@@ -90,18 +90,6 @@ public class JMSMultiExternalEventProducer implements ExternalEventProducer {
                 log.debug("Sent messages with {} msg/s", msgPerSec);
             }
         });
-    }
-
-    private void closeSessions(List<Session> sessions) {
-        // The sessions retrieved from a CachingConnectionFactory needs to be explicitly closed, otherwise we're making
-        // orphan sessions, leaking memory
-        for (Session session : sessions) {
-            try {
-                session.close();
-            } catch (JMSException e) {
-                log.error("Exception while trying to close sessions", e);
-            }
-        }
     }
 
     private List<Pair<Session, MessageProducer>> obtainProducers() {
