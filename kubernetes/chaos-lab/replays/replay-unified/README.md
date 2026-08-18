@@ -1,6 +1,6 @@
 # Unified historical regression replay lab
 
-This lab deploys one Fineract image containing five isolated, deterministic
+This lab deploys one Fineract image containing sixteen isolated, bounded
 historical regression entry points:
 
 | Scenario | Trigger | Expected evidence |
@@ -10,6 +10,17 @@ historical regression entry points:
 | FINERACT-2668 | `@FINERACT-2668` | JVM heap/container working-set growth and increased GC during full repayment-template downloads |
 | FINERACT-2111 | `@FINERACT-2111` | per-transaction SQL amplification and increased loan-retrieval latency |
 | FINERACT-2081 | Calendar API plus bounded fixture | sequential scan without the historical composite index, followed by the fixed index plan and latency |
+| FINERACT-1678 | overdue-loan COB lookup | tenant-wide query/SQL amplification |
+| FINERACT-1724 | asynchronous event delivery | JMS session churn, heap growth, and GC pressure |
+| FINERACT-1981 | progressive-loan EMI calculation | repeated schedule recomputation and request latency |
+| FINERACT-2234 | delinquency transaction lookup | transaction materialization and SQL/heap amplification |
+| FINERACT-1926 | trial-balance report | expensive historical query plan and database latency |
+| FINERACT-1495 | savings interest posting | per-account entity persistence amplification |
+| FINERACT-1909 | concurrent opposite-order savings batches | PostgreSQL deadlocks and command failures |
+| FINERACT-2559 | classification mapping lookup | redundant SQL query per request |
+| FINERACT-2348 | amortization allocation lookup | sequential scan without the historical indexes |
+| FINERACT-2181 | PGJDBC metadata lookup | metadata-query latency with the regressed driver |
+| FINERACT-2455 | external-event publication | PostgreSQL generic-plan bloat and latency |
 
 The new workloads use real Fineract APIs. FINERACT-2668 populates real clients
 and active loans before requesting tenant-wide workbook lookups; FINERACT-2111
@@ -21,7 +32,7 @@ explicitly thrown failures.
 
 ```powershell
 git switch replay-unified
-.\gradlew.bat "-Djib.to.image=apache/fineract:replay-unified-v2-2081" `
+.\gradlew.bat "-Djib.to.image=apache/fineract:replay-unified-v3-sixteen" `
     :fineract-provider:jibDockerBuild -x test
 
 kubectl apply -f kubernetes/chaos-lab/replays/replay-unified/namespace.yaml
@@ -63,22 +74,35 @@ $env:TELEMETRY_DATABASE_PORT = "65432"
 .\telemetry_replay_runner.ps1 -Scenario 2668
 .\telemetry_replay_runner.ps1 -Scenario 2111
 .\telemetry_replay_runner.ps1 -Scenario 2081
+.\telemetry_replay_runner.ps1 -Scenario 1678
+.\telemetry_replay_runner.ps1 -Scenario 1724
+.\telemetry_replay_runner.ps1 -Scenario 1981
+.\telemetry_replay_runner.ps1 -Scenario 2234
+.\telemetry_replay_runner.ps1 -Scenario 1926
+.\telemetry_replay_runner.ps1 -Scenario 1495
+.\telemetry_replay_runner.ps1 -Scenario 1909
+.\telemetry_replay_runner.ps1 -Scenario 2559
+.\telemetry_replay_runner.ps1 -Scenario 2348
+.\telemetry_replay_runner.ps1 -Scenario 2181
+.\telemetry_replay_runner.ps1 -Scenario 2455
 .\telemetry_replay_runner.ps1 -Scenario all
 ```
 
-`all` runs the scenarios in the fixed order 2390, 2665, 2668, 2111, 2081. Every
+`all` runs the scenarios in the fixed order 2390, 2665, 2668, 2111, 1678,
+1724, 1981, 2234, 1926, 1495, 1909, 2559, 2348, 2181, 2455, and 2081. Every
 scenario receives its own `replay-<issue>-<uuid>` correlation ID. The runner
 writes start/end timestamps, IDs, and exit codes to
 `replay-session-results.json` and prints exact Tempo matches when the telemetry
 API is available.
 
-FINERACT-2081 runs last because its bounded five-million-row calendar-instance
+FINERACT-2081 runs last because its bounded calendar-instance
 fixture is intentionally large. It first drops the historical index and
 captures the regression plan and requests, then recreates the exact upstream
 index and leaves the database in the fixed/indexed state. This prevents the
 fixture from affecting the preceding four scenarios.
 
-FINERACT-2390 may exit with code 124 when its known hanging path exceeds the
+Each scenario has its own bounded fixture/concurrency settings. FINERACT-2390
+may exit with code 124 when its known hanging path exceeds the
 bound. FINERACT-2665 is expected to make its regression assertion pass after the
 server returns the historical failure. FINERACT-2668 and FINERACT-2111 are
 resource/performance regressions and normally complete successfully; their

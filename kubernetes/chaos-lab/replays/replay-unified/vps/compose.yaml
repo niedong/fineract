@@ -42,14 +42,23 @@ services:
     ports: ["127.0.0.1:3200:3200"]
     mem_limit: 512m
 
+  activemq:
+    image: apache/activemq-classic:6.1.6
+    restart: unless-stopped
+    environment:
+      ACTIVEMQ_OPTS_MEMORY: -Xms64M -Xmx192M
+    mem_limit: 256m
+
   fineract:
-    image: apache/fineract:replay-unified-v2-2081
+    image: apache/fineract:replay-unified-v3-sixteen
     pull_policy: never
     restart: unless-stopped
     depends_on:
       postgresql:
         condition: service_healthy
       tempo:
+        condition: service_started
+      activemq:
         condition: service_started
     environment:
       FINERACT_NODE_ID: "1"
@@ -75,12 +84,24 @@ services:
       FINERACT_MANAGEMENT_PROMETHEUS_ENABLED: "true"
       FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION: fineract-replay-unified
       FINERACT_MANAGEMENT_OLTP_ENABLED: "false"
+      FINERACT_REPLAY_OVERDUE_COB_ENABLED: "true"
+      FINERACT_REPLAY_JMS_SESSION_LEAK_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_BROKER_URL: tcp://activemq:61616
+      FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_QUEUE_NAME: fineract.replay.events
+      FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_PRODUCER_COUNT: "4"
+      FINERACT_REPLAY_TRANSACTION_MATERIALIZATION_ENABLED: "true"
+      FINERACT_REPLAY_SAVINGS_INTEREST_ENABLED: "true"
+      FINERACT_REPLAY_CLASSIFICATION_MAPPINGS_ENABLED: "true"
+      FINERACT_REPLAY_AMORTIZATION_INDEX_ENABLED: "true"
+      FINERACT_REPLAY_JDBC_METADATA_ENABLED: "true"
+      FINERACT_REPLAY_EXTERNAL_EVENTS_ENABLED: "true"
       FINERACT_LOGGING_HTTP_CORRELATION_ID_ENABLED: "true"
       FINERACT_INSECURE_HTTP_CLIENT: "true"
       FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /tmp
       SPRING_PROFILES_ACTIVE: test,diagnostics
       OTEL_SERVICE_NAME: fineract-replay-unified
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v2-2081,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111|FINERACT-2081
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v3-sixteen,replay.catalog=metrics-sixteen
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       OTEL_TRACES_EXPORTER: otlp

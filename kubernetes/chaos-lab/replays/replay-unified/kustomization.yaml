@@ -6,12 +6,13 @@ namespace: fineract-replay-unified
 resources:
   - namespace.yaml
   - tempo.yaml
+  - ../replay-1724/activemq.yaml
   - ../../postgresql.yaml
   - ../../fineract.yaml
 
 images:
   - name: apache/fineract
-    newTag: replay-unified-v2-2081
+    newTag: replay-unified-v3-sixteen
 
 patches:
   - patch: |-
@@ -36,9 +37,33 @@ patches:
                   - name: OTEL_SERVICE_NAME
                     value: fineract-replay-unified
                   - name: OTEL_RESOURCE_ATTRIBUTES
-                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v2-2081,replay.scenarios=FINERACT-2390|FINERACT-2665|FINERACT-2668|FINERACT-2111|FINERACT-2081
+                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v3-sixteen,replay.catalog=metrics-sixteen
                   - name: OTEL_EXPORTER_OTLP_ENDPOINT
                     value: http://tempo:4318
+                  - name: FINERACT_REPLAY_OVERDUE_COB_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_JMS_SESSION_LEAK_ENABLED
+                    value: "true"
+                  - name: FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_ENABLED
+                    value: "true"
+                  - name: FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_BROKER_URL
+                    value: tcp://activemq:61616
+                  - name: FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_QUEUE_NAME
+                    value: fineract.replay.events
+                  - name: FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_PRODUCER_COUNT
+                    value: "4"
+                  - name: FINERACT_REPLAY_TRANSACTION_MATERIALIZATION_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_SAVINGS_INTEREST_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_CLASSIFICATION_MAPPINGS_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_AMORTIZATION_INDEX_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_JDBC_METADATA_ENABLED
+                    value: "true"
+                  - name: FINERACT_REPLAY_EXTERNAL_EVENTS_ENABLED
+                    value: "true"
   - patch: |-
       apiVersion: apps/v1
       kind: StatefulSet
