@@ -13,7 +13,9 @@ param(
     [string]$TestDbUsername = "root",
     [string]$TestDbPassword = "postgres",
     [ValidateRange(30, 3600)]
-    [int]$TimeoutSeconds = 1800,
+    [int]$ClientReadTimeoutSeconds = 3600,
+    [ValidateRange(30, 3600)]
+    [int]$TimeoutSeconds = 3600,
     [string]$ResultFile = "replay-session-results.json",
     [switch]$SkipTelemetryLookup,
     [switch]$SkipClean
@@ -200,6 +202,10 @@ $env:TESTDB_PORT = $TestDbPort.ToString()
 $env:TESTDB_NAME = $TestDbName
 $env:TESTDB_USERNAME = $TestDbUsername
 $env:TESTDB_PASSWORD = $TestDbPassword
+$env:CLIENT_READ_TIMEOUT = $ClientReadTimeoutSeconds.ToString()
+
+Write-Host "Effective replay HTTP client read timeout: $ClientReadTimeoutSeconds seconds"
+Write-Host "Effective replay process timeout: $TimeoutSeconds seconds"
 
 $requested = if ($Scenario -eq "all") {
     @("2390", "2665", "2668", "2111", "1678", "1724", "1981", "2234", "1926", "1495", "1909", "2559", "2348", "2181", "2455", "2081")

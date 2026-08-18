@@ -88,6 +88,15 @@ $env:TELEMETRY_DATABASE_PORT = "65432"
 .\telemetry_replay_runner.ps1 -Scenario all
 ```
 
+The replay runner sets both bounded execution limits to one hour by default:
+
+- E2E HTTP client read timeout: `CLIENT_READ_TIMEOUT=3600` seconds.
+- Per-scenario runner process timeout: `TimeoutSeconds=3600` seconds.
+
+Both values can be lowered for a deliberately shorter bounded run with
+`-ClientReadTimeoutSeconds` and `-TimeoutSeconds`. The runner prints the
+effective values before executing any scenario.
+
 `all` runs the scenarios in the fixed order 2390, 2665, 2668, 2111, 1678,
 1724, 1981, 2234, 1926, 1495, 1909, 2559, 2348, 2181, 2455, and 2081. Every
 scenario receives its own `replay-<issue>-<uuid>` correlation ID. The runner
