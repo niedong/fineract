@@ -47,7 +47,8 @@ public class ReplayTransactionMaterializationApiResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Object> retrieve(@QueryParam("loanId") Long loanId, @QueryParam("iterations") Integer iterations) {
+    public Map<String, Object> replayTransactionMaterialization(@QueryParam("loanId") Long loanId,
+            @QueryParam("iterations") Integer iterations) {
         securityContext.authenticatedUser();
         if (loanId == null || loanId <= 0) {
             throw new IllegalArgumentException("loanId must be a positive integer");

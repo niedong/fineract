@@ -45,7 +45,8 @@ public class ReplayClassificationMappingApiResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Number> retrieve(@QueryParam("loanProductId") Long loanProductId, @QueryParam("iterations") Integer iterations) {
+    public Map<String, Number> replayClassificationMapping(@QueryParam("loanProductId") Long loanProductId,
+            @QueryParam("iterations") Integer iterations) {
         securityContext.authenticatedUser();
         final long selectedProductId = loanProductId == null ? 1L : loanProductId;
         final int selectedIterations = iterations == null ? 100 : iterations;

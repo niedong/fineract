@@ -50,7 +50,7 @@ public class ReplayOverdueCobApiResource {
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Transactional
-    public Map<String, Object> execute(@QueryParam("loanId") Long loanId, @QueryParam("iterations") Integer iterations) {
+    public Map<String, Object> replayOverdueCob(@QueryParam("loanId") Long loanId, @QueryParam("iterations") Integer iterations) {
         securityContext.authenticatedUser();
         final int selectedIterations = iterations == null ? 100 : iterations;
         if (loanId == null || selectedIterations <= 0 || selectedIterations > MAX_ITERATIONS) {

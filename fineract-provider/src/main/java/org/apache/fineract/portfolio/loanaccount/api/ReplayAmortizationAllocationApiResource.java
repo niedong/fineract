@@ -45,7 +45,8 @@ public class ReplayAmortizationAllocationApiResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Object> retrieve(@QueryParam("loanId") Long loanId, @QueryParam("baseTransactionId") Long baseTransactionId,
+    public Map<String, Object> replayAmortizationAllocation(@QueryParam("loanId") Long loanId,
+            @QueryParam("baseTransactionId") Long baseTransactionId,
             @QueryParam("iterations") Integer iterations) {
         securityContext.authenticatedUser();
         final int selectedIterations = iterations == null ? 3 : iterations;

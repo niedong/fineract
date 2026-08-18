@@ -60,7 +60,7 @@ public class ReplayJdbcMetadataApiResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Object> retrieve(@QueryParam("schema") String schema, @QueryParam("maxRelations") Integer maxRelations)
+    public Map<String, Object> replayJdbcMetadata(@QueryParam("schema") String schema, @QueryParam("maxRelations") Integer maxRelations)
             throws SQLException {
         securityContext.authenticatedUser();
         final String selectedSchema = schema == null ? "public" : schema;

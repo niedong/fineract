@@ -45,7 +45,7 @@ public class ReplayExternalEventApiResource {
 
     @POST
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, String> sendQueuedEvents() {
+    public Map<String, String> replaySendQueuedExternalEvents() {
         securityContext.authenticatedUser();
         return Map.of("status", tasklet.execute(null, null).toString());
     }

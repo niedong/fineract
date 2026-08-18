@@ -51,7 +51,8 @@ public class ReplayJmsSessionLeakApiResource {
 
     @POST
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Object> execute(@QueryParam("batches") Integer batches, @QueryParam("eventsPerBatch") Integer eventsPerBatch,
+    public Map<String, Object> replayJmsSessionLeak(@QueryParam("batches") Integer batches,
+            @QueryParam("eventsPerBatch") Integer eventsPerBatch,
             @QueryParam("payloadBytes") Integer payloadBytes) {
         securityContext.authenticatedUser();
         final int selectedBatches = batches == null ? 50 : batches;

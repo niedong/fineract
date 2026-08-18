@@ -42,7 +42,7 @@ public class ReplaySavingsInterestApiResource {
 
     @POST
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Object> postInterest(@QueryParam("threadPoolSize") @DefaultValue("2") int threadPoolSize,
+    public Map<String, Object> replayPostSavingsInterest(@QueryParam("threadPoolSize") @DefaultValue("2") int threadPoolSize,
             @QueryParam("batchSize") @DefaultValue("50") int batchSize) {
         securityContext.authenticatedUser();
         if (threadPoolSize < 1 || threadPoolSize > 8 || batchSize < 1 || batchSize > 500) {
