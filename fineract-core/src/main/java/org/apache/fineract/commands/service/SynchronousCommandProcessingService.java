@@ -88,10 +88,9 @@ public class SynchronousCommandProcessingService implements CommandProcessingSer
 
     private CommandProcessingResult executeWithRetry(CommandExecutionContext executionContext) {
         try {
-            if (!BatchRequestContextHolder.isEnclosingTransaction()) {
-                return retryConfigurationAssembler.getRetryConfigurationForExecuteCommand()
-                        .executeSupplier(() -> executeCommandAttempt(executionContext));
-            }
+            // FINERACT-1909 replay: restore the historical single-attempt behavior. Concurrent commands that
+            // PostgreSQL aborts as a deadlock/serialization victim are returned to the caller instead of being
+            // retried by the command layer. Enclosing batch transactions were never independently retryable.
             return executeCommandAttempt(executionContext);
         } catch (RollbackTransactionNotApprovedException e) {
             throw e;
