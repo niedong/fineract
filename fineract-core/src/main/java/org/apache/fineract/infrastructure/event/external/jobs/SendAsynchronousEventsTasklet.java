@@ -51,6 +51,7 @@ import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -61,6 +62,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 @Component
 public class SendAsynchronousEventsTasklet implements Tasklet {
+
+    @Value("${fineract.replay.external-events.enabled:false}")
+    private boolean replayExternalEventsEnabled;
 
     private final FineractProperties fineractProperties;
     private final ExternalEventRepository repository;
@@ -87,7 +91,7 @@ public class SendAsynchronousEventsTasklet implements Tasklet {
     }
 
     protected boolean isDownstreamChannelEnabled() {
-        return fineractProperties.getEvents().getExternal().getProducer().getJms().isEnabled()
+        return replayExternalEventsEnabled || fineractProperties.getEvents().getExternal().getProducer().getJms().isEnabled()
                 || fineractProperties.getEvents().getExternal().getProducer().getKafka().isEnabled();
     }
 

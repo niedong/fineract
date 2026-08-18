@@ -62,9 +62,17 @@ public class PostInterestForSavingTasklet implements Tasklet {
     @Override
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
         final int threadPoolSize = Integer.parseInt((String) chunkContext.getStepContext().getJobParameters().get("thread-pool-size"));
+        final int batchSize = Integer.parseInt((String) chunkContext.getStepContext().getJobParameters().get("batch-size"));
+        runReplay(threadPoolSize, batchSize);
+        return RepeatStatus.FINISHED;
+    }
+
+    /**
+     * Replay-lab entry point that keeps the real interest-posting task inside the incoming HTTP trace.
+     */
+    public void runReplay(final int threadPoolSize, final int batchSize) {
         taskExecutor.setCorePoolSize(threadPoolSize);
         taskExecutor.setMaxPoolSize(threadPoolSize);
-        final int batchSize = Integer.parseInt((String) chunkContext.getStepContext().getJobParameters().get("batch-size"));
         final int pageSize = batchSize * threadPoolSize;
         Long maxSavingsIdInList = 0L;
         final boolean backdatedTxnsAllowedTill = this.configurationDomainService.retrievePivotDateConfig();
@@ -78,7 +86,6 @@ public class PostInterestForSavingTasklet implements Tasklet {
             savingsIds = Collections.synchronizedList(
                     savingAccountReadPlatformService.getAccountsIdsByStatusPaged(ACTIVE.getValue(), pageSize, maxSavingsIdInList));
         }
-        return RepeatStatus.FINISHED;
     }
 
     private void postInterest(List<Long> savingsIds, int threadPoolSize, final boolean backdatedTxnsAllowedTill) {

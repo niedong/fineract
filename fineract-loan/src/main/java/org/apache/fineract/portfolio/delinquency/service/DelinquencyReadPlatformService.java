@@ -19,6 +19,7 @@
 package org.apache.fineract.portfolio.delinquency.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import org.apache.fineract.portfolio.delinquency.data.DelinquencyBucketData;
@@ -51,5 +52,8 @@ public interface DelinquencyReadPlatformService {
     Collection<LoanInstallmentDelinquencyTagData> retrieveLoanInstallmentsCurrentDelinquencyTag(Long loanId);
 
     List<LoanDelinquencyAction> retrieveLoanDelinquencyActions(Long loanId);
+
+    /** Replay-lab entry point that executes the historical FINERACT-2234 calculation against a real loan aggregate. */
+    LocalDate replayEarliestUnpaidInstallmentDate(Long loanId);
 
 }

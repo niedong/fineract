@@ -342,6 +342,12 @@ public class DelinquencyReadPlatformServiceImpl implements DelinquencyReadPlatfo
         return possibleNextRepaymentDate;
     }
 
+    @Override
+    public LocalDate replayEarliestUnpaidInstallmentDate(final Long loanId) {
+        final Loan loan = loanRepository.findById(loanId).orElseThrow();
+        return getEarliestUnpaidInstallmentDate(loan);
+    }
+
     private LocalDate getNextUnpaidInstallmentDueDate(final Loan loan) {
         List<LoanRepaymentScheduleInstallment> installments = loan.getRepaymentScheduleInstallments();
         LocalDate currentBusinessDate = DateUtils.getBusinessLocalDate();
