@@ -229,12 +229,12 @@ def health_snapshot() -> dict[str, object]:
     return snapshot
 
 
-def runner_env(correlation_id: str, scenario: str) -> dict[str, str]:
+def runner_env(correlation_id: str, scenario: str, initialization_enabled: bool) -> dict[str, str]:
     env = os.environ.copy()
     env.update({
         "REPLAY_CORRELATION_ID": correlation_id,
         "BASE_URL": "https://localhost:8443",
-        "INITIALIZATION_ENABLED": "true",
+        "INITIALIZATION_ENABLED": str(initialization_enabled).lower(),
         "TESTDB_HOSTNAME": "127.0.0.1",
         "TESTDB_PORT": "5432",
         "TESTDB_NAME": "fineract_default",
@@ -287,7 +287,7 @@ def collect_evidence(result: dict[str, object], scenario_dir: Path) -> None:
         (scenario_dir / filename).write_text(completed.stdout or "", encoding="utf-8")
 
 
-def execute(scenario: str, output_root: Path, timeout: int) -> dict[str, object]:
+def execute(scenario: str, output_root: Path, timeout: int, initialization_enabled: bool) -> dict[str, object]:
     definition = SCENARIOS[scenario]
     desired_selector = scenario if scenario in {"2390", "1981"} else "none"
     select_mode(desired_selector)
@@ -308,7 +308,7 @@ def execute(scenario: str, output_root: Path, timeout: int) -> dict[str, object]
         commands.append(python_command(scenario, definition, correlation_id, scenario_dir))
     exit_codes: list[int] = []
     timed_out = False
-    env = runner_env(correlation_id, scenario)
+    env = runner_env(correlation_id, scenario, initialization_enabled)
     for index, command in enumerate(commands, start=1):
         code, command_timed_out = run_logged(command, scenario_dir / f"runner-{index}.txt", timeout, env)
         exit_codes.append(code)
@@ -341,6 +341,11 @@ def main() -> int:
     parser.add_argument("--output", default=str(ROOT / "replay-v3-selector-evidence"))
     parser.add_argument("--start-at", choices=ORDER)
     parser.add_argument("--fresh-database", action="store_true", help="replace the replay database volume once before the requested sequence")
+    parser.add_argument(
+        "--skip-initialization",
+        action="store_true",
+        help="run Cucumber scenarios against an already initialized replay database",
+    )
     args = parser.parse_args()
     requested = ORDER if args.scenario == "all" else [args.scenario]
     if args.start_at:
@@ -356,7 +361,7 @@ def main() -> int:
     try:
         for scenario in requested:
             try:
-                results.append(execute(scenario, output, args.timeout))
+                results.append(execute(scenario, output, args.timeout, not args.skip_initialization))
             except Exception as error:
                 failure = {"scenario": f"FINERACT-{scenario}", "orchestration_error": str(error), "ended": now()}
                 print(f"FINERACT-{scenario} orchestration failed: {error}", file=sys.stderr, flush=True)
