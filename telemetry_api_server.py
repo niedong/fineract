@@ -730,6 +730,7 @@ def traces(
     route: str | None = None,
     correlation_id: str | None = None,
     scope: str | None = None,
+    include_span_status: bool = False,
     limit: int = Query(100, ge=1, le=1000),
 ) -> dict[str, Any]:
     selected_service = service or CFG.service
@@ -773,11 +774,18 @@ def traces(
         for record in linked_logs:
             if record.get("trace_id"):
                 logs_by_trace.setdefault(record["trace_id"].lower(), []).append(record)
-        for record in records:
-            detail = trace(record["trace_id"])
-            root_span = detail.get("root_span") or {}
-            record["span_status"] = root_span.get("status")
+        # A correlation ID can match hundreds of initialization and scenario
+        # requests. Fetching every full trace here creates an N+1 Tempo query
+        # and can exceed the API timeout. Full span status remains available
+        # from /tools/traces/{trace_id}; callers may opt into bounded status
+        # enrichment for the first 20 search results.
+        for index, record in enumerate(records):
             record["linked_logs"] = logs_by_trace.get(record["trace_id"].lower(), [])
+            record["span_status"] = None
+            if include_span_status and index < 20:
+                detail = trace(record["trace_id"])
+                root_span = detail.get("root_span") or {}
+                record["span_status"] = root_span.get("status")
     return {
         "description": (
             "Distributed traces exactly matched by replay correlation ID."
@@ -793,6 +801,7 @@ def traces(
             "http_method": http_method,
             "route": route,
             "correlation_id": correlation_id,
+            "include_span_status": include_span_status,
         },
         "count": len(records),
         "results": records,
