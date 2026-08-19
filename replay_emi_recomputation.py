@@ -37,11 +37,11 @@ def request_json(base_url, method, path, payload, correlation_id, username, pass
         raise RuntimeError(f"HTTP {error.code} {path}: {detail}") from error
 
 
-def create_fixture(base_url, correlation_id, username, password, installments):
+def create_fixture(base_url, correlation_id, username, password, installments, date="18 August 2026"):
     suffix = uuid.uuid4().hex[:8]
     _, client = request_json(base_url, "POST", "/fineract-provider/api/v1/clients", {
         "officeId": 1, "legalFormId": 1, "firstname": "Replay", "lastname": f"Emi{suffix}",
-        "active": True, "activationDate": "18 August 2026", "submittedOnDate": "18 August 2026",
+        "active": True, "activationDate": date, "submittedOnDate": date,
         "dateFormat": "dd MMMM yyyy", "locale": "en",
     }, correlation_id, username, password)
     allocation = [{"order": index + 1, "paymentAllocationRule": rule} for index, rule in enumerate(PAYMENT_ORDER)]
