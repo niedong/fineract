@@ -10,6 +10,7 @@ inside a persistent ``screen`` session on the replay VPS.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
 import os
@@ -33,6 +34,7 @@ APP_CONTAINER = "fineract-replay-unified-fineract-1"
 DB_CONTAINER = "fineract-replay-unified-postgresql-1"
 DB_VOLUME = "fineract-replay-unified_postgres-data"
 HEALTH_URL = "https://127.0.0.1:8443/fineract-provider/actuator/health"
+BUSINESS_WARMUP_URL = "https://127.0.0.1:8443/fineract-provider/api/v1/configurations/name/enable-business-date"
 TELEMETRY_URL = "http://127.0.0.1:8787"
 
 
@@ -138,6 +140,30 @@ def wait_http(url: str, timeout: int) -> None:
     raise RuntimeError(f"Timed out waiting for {url}: {error}")
 
 
+def wait_fineract_business_api(timeout: int = 900) -> None:
+    """Wait until Jersey's lazily initialized authenticated API is usable."""
+    deadline = time.monotonic() + timeout
+    credentials = base64.b64encode(b"mifos:password").decode("ascii")
+    error: Exception | None = None
+    while time.monotonic() < deadline:
+        request = urllib.request.Request(
+            BUSINESS_WARMUP_URL,
+            headers={
+                "Authorization": f"Basic {credentials}",
+                "Fineract-Platform-TenantId": "default",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120, context=ssl._create_unverified_context()) as response:
+                if response.status == 200:
+                    print("Verified authenticated Fineract business API readiness.", flush=True)
+                    return
+        except (OSError, ValueError, urllib.error.URLError) as current:
+            error = current
+        time.sleep(5)
+    raise RuntimeError(f"Timed out waiting for authenticated Fineract business API: {error}")
+
+
 def write_compose_env(selector: str) -> None:
     values = {
         "FINERACT_IMAGE": IMAGE,
@@ -171,6 +197,7 @@ def select_mode(selector: str, *, force: bool = False) -> None:
     if actual != selector:
         raise RuntimeError(f"Selector verification failed: expected {selector}, found {actual}")
     print(f"Verified FINERACT_REPLAY_SCENARIO={actual}", flush=True)
+    wait_fineract_business_api()
 
 
 def fresh_database(first_selector: str) -> None:
@@ -196,6 +223,7 @@ def fresh_database(first_selector: str) -> None:
     if run(["docker", "compose", "up", "-d", "postgres-exporter", "fineract"]).returncode != 0:
         raise RuntimeError("Unable to start Fineract and PostgreSQL exporter")
     wait_http(HEALTH_URL, 1800)
+    wait_fineract_business_api()
     if effective_selector() != first_selector:
         raise RuntimeError("First selector was not applied during fresh startup")
 
