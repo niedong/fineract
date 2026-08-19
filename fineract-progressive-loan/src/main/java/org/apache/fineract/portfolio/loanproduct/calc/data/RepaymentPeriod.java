@@ -36,7 +36,9 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
+import org.apache.fineract.portfolio.loanproduct.calc.ReplayRegressionMode;
 import org.apache.fineract.portfolio.loanproduct.domain.ILoanConfigurationDetails;
+import org.apache.fineract.portfolio.util.Memo;
 
 @ToString(exclude = { "previous" })
 @EqualsAndHashCode(exclude = { "previous" })
@@ -66,6 +68,14 @@ public class RepaymentPeriod {
     @Getter
     private final MathContext mc;
 
+    @JsonExclude
+    private Memo<BigDecimal> rateFactorPlus1Calculation;
+    @JsonExclude
+    private Memo<Money> calculatedDueInterestCalculation;
+    @JsonExclude
+    private Memo<Money> dueInterestCalculation;
+    @JsonExclude
+    private Memo<Money> outstandingBalanceCalculation;
     @Getter
     @Setter
     private boolean isInterestMovedUpward = false;
@@ -198,7 +208,13 @@ public class RepaymentPeriod {
      * @return
      */
     public BigDecimal getRateFactorPlus1() {
-        return calculateRateFactorPlus1();
+        if (ReplayRegressionMode.isActive("1981")) {
+            return calculateRateFactorPlus1();
+        }
+        if (rateFactorPlus1Calculation == null) {
+            rateFactorPlus1Calculation = Memo.of(this::calculateRateFactorPlus1, () -> this.interestPeriods);
+        }
+        return rateFactorPlus1Calculation.get();
     }
 
     private BigDecimal calculateRateFactorPlus1() {
@@ -212,7 +228,15 @@ public class RepaymentPeriod {
      */
     @NotNull
     public Money getCalculatedDueInterest() {
-        return calculateCalculatedDueInterest();
+        if (ReplayRegressionMode.isActive("1981")) {
+            return calculateCalculatedDueInterest();
+        }
+        if (calculatedDueInterestCalculation == null) {
+            calculatedDueInterestCalculation = Memo.of(this::calculateCalculatedDueInterest,
+                    () -> new Object[] { previous, interestPeriods, futureUnrecognizedInterest, isInterestMovedUpward,
+                            isInterestMovedDownward, totalDisbursedAmount, fixedInterest, reAged });
+        }
+        return calculatedDueInterestCalculation.get();
     }
 
     public Money calculateFixedInterestTillDate() {
@@ -255,6 +279,19 @@ public class RepaymentPeriod {
     public Money getDueInterest() {
         if (isInterestPaymentGrace()) {
             return getPaidInterest();
+        }
+        if (!ReplayRegressionMode.isActive("1981")) {
+            if (dueInterestCalculation == null) {
+                dueInterestCalculation = Memo.of(
+                        () -> MathUtil.max(
+                                getPaidPrincipal().isGreaterThan(getCalculatedDuePrincipal()) ? getPaidInterest()
+                                        : MathUtil.min(getCalculatedDueInterest(),
+                                                getEmiPlusCreditedAmountsPlusFutureUnrecognizedInterest(), false),
+                                getPaidInterest(), false),
+                        () -> new Object[] { paidPrincipal, paidInterest, interestPeriods, futureUnrecognizedInterest, totalDisbursedAmount,
+                                fixedInterest, reAged, emi, interestPaymentGrace });
+            }
+            return dueInterestCalculation.get();
         }
         // Due interest might be the maximum paid if there is pay-off or early repayment
         return MathUtil.max(
@@ -365,6 +402,17 @@ public class RepaymentPeriod {
     }
 
     public Money getOutstandingLoanBalance() {
+        if (!ReplayRegressionMode.isActive("1981")) {
+            if (outstandingBalanceCalculation == null) {
+                outstandingBalanceCalculation = Memo.of(() -> calculateOutstandingLoanBalance(),
+                        () -> new Object[] { paidPrincipal, paidInterest, interestPeriods, totalDisbursedAmount });
+            }
+            return outstandingBalanceCalculation.get();
+        }
+        return calculateOutstandingLoanBalance();
+    }
+
+    private Money calculateOutstandingLoanBalance() {
         InterestPeriod lastInterestPeriod = getInterestPeriods().getLast();
         Money calculatedOutStandingLoanBalance = lastInterestPeriod.getOutstandingLoanBalance() //
                 .plus(lastInterestPeriod.getBalanceCorrectionAmount(), getMc()) //
