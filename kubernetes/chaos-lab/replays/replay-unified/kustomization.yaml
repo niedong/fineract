@@ -12,7 +12,7 @@ resources:
 
 images:
   - name: apache/fineract
-    newTag: replay-unified-v3-sixteen
+    newTag: replay-unified-v5-selector
 
 patches:
   - patch: |-
@@ -34,10 +34,12 @@ patches:
                     value: Asia/Kolkata
                   - name: FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION
                     value: fineract-replay-unified
+                  - name: FINERACT_REPLAY_SCENARIO
+                    value: none
                   - name: OTEL_SERVICE_NAME
                     value: fineract-replay-unified
                   - name: OTEL_RESOURCE_ATTRIBUTES
-                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v3-sixteen,replay.catalog=metrics-sixteen
+                    value: deployment.environment=historical-replay,k8s.namespace.name=fineract-replay-unified,service.version=replay-unified-v5-selector,replay.catalog=metrics-sixteen
                   - name: OTEL_EXPORTER_OTLP_ENDPOINT
                     value: http://tempo:4318
                   - name: FINERACT_REPLAY_OVERDUE_COB_ENABLED

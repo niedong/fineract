@@ -12,6 +12,8 @@ param(
     [string]$TestDbName = "fineract_default",
     [string]$TestDbUsername = "root",
     [string]$TestDbPassword = "postgres",
+    [bool]$ManageKubernetesReplayMode = $true,
+    [string]$KubernetesNamespace = "fineract-replay-unified",
     [ValidateRange(30, 3600)]
     [int]$ClientReadTimeoutSeconds = 3600,
     [ValidateRange(30, 3600)]
@@ -94,6 +96,22 @@ function Show-ReplayTelemetry {
     Write-Host "python telemetry_api_client.py replay $CorrelationId --scope $ReplayScope --service $TelemetryService --since 1h --rows all"
 }
 
+function Set-ReplayMode {
+    param([string]$ScenarioId)
+
+    if (-not $ManageKubernetesReplayMode) { return }
+
+    Write-Host "Selecting unified-image replay mode: $ScenarioId" -ForegroundColor Cyan
+    & kubectl -n $KubernetesNamespace set env deployment/fineract "FINERACT_REPLAY_SCENARIO=$ScenarioId" | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to select replay mode $ScenarioId in namespace $KubernetesNamespace."
+    }
+    & kubectl -n $KubernetesNamespace rollout status deployment/fineract --timeout=10m | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "Fineract did not become ready after selecting replay mode $ScenarioId."
+    }
+}
+
 function Invoke-ReplayScenario {
     param([string]$ScenarioId)
 
@@ -104,6 +122,8 @@ function Invoke-ReplayScenario {
     Write-Host "FINERACT-$ScenarioId replay started at $($started.ToString('o'))" -ForegroundColor Cyan
     Write-Host "Description: $($definition.Description)"
     Write-Host "Correlation ID: $correlationId" -ForegroundColor Cyan
+
+    Set-ReplayMode -ScenarioId $ScenarioId
 
     if ($definition.Tags -and -not $SkipClean) {
         & .\gradlew.bat :fineract-e2e-tests-runner:clean | Out-Host
@@ -210,7 +230,11 @@ Write-Host "Effective replay process timeout: $TimeoutSeconds seconds"
 $requested = if ($Scenario -eq "all") {
     @("2390", "2665", "2668", "2111", "1678", "1724", "1981", "2234", "1926", "1495", "1909", "2559", "2348", "2181", "2455", "2081")
 } else { @($Scenario) }
-$results = foreach ($scenarioId in $requested) { Invoke-ReplayScenario -ScenarioId $scenarioId }
+$results = try {
+    foreach ($scenarioId in $requested) { Invoke-ReplayScenario -ScenarioId $scenarioId }
+} finally {
+    Set-ReplayMode -ScenarioId "none"
+}
 
 Write-Host ""
 Write-Host "Replay session summary" -ForegroundColor Cyan

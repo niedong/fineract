@@ -50,7 +50,7 @@ services:
     mem_limit: 256m
 
   fineract:
-    image: ${FINERACT_IMAGE:-apache/fineract:replay-unified-v3-sixteen}
+    image: ${FINERACT_IMAGE:-apache/fineract:replay-unified-v5-selector}
     pull_policy: never
     restart: unless-stopped
     depends_on:
@@ -84,6 +84,7 @@ services:
       FINERACT_MANAGEMENT_PROMETHEUS_ENABLED: "true"
       FINERACT_MANAGEMENT_METRICS_TAGS_APPLICATION: fineract-replay-unified
       FINERACT_MANAGEMENT_OLTP_ENABLED: "false"
+      FINERACT_REPLAY_SCENARIO: ${REPLAY_SCENARIO_ID:-none}
       FINERACT_REPLAY_OVERDUE_COB_ENABLED: "true"
       FINERACT_REPLAY_JMS_SESSION_LEAK_ENABLED: "true"
       FINERACT_EXTERNAL_EVENTS_PRODUCER_JMS_ENABLED: "true"
@@ -102,7 +103,7 @@ services:
       FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /tmp
       SPRING_PROFILES_ACTIVE: test,diagnostics
       OTEL_SERVICE_NAME: fineract-replay-unified
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v3-sixteen,replay.catalog=metrics-sixteen
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=vps-docker,service.version=replay-unified-v5-selector,replay.catalog=metrics-sixteen,replay.scenario_id=${REPLAY_SCENARIO_ID:-none}
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       OTEL_TRACES_EXPORTER: otlp
@@ -127,6 +128,12 @@ services:
     volumes:
       - ./otel/opentelemetry-javaagent.jar:/otel/opentelemetry-javaagent.jar:ro
     ports: ["127.0.0.1:8443:8443"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1:8443/fineract-provider/actuator/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 8m
     mem_limit: 1152m
     cpus: 1.0
 
